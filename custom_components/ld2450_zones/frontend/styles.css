@@ -1319,3 +1319,53 @@ button:focus-visible {
     animation: none !important;
   }
 }
+
+/* Zones in the sensor itself, offered for copying */
+#radar-zones {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-md) var(--space-md) 0;
+  padding: var(--space-md);
+  border: 1px dashed var(--text-secondary);
+  border-radius: var(--radius-sm);
+}
+
+#radar-zones h3 {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+#radar-zones p,
+#radar-zones label {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+#radar-zones label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  color: var(--text-primary);
+}
+
+#radar-zones label input {
+  flex: none;
+  margin-top: 0.2em;
+}
+
+#card-button {
+  align-self: flex-start;
+  margin: 0 var(--space-md) var(--space-md);
+}
+
+#card-code {
+  margin: var(--space-md) 0 0;
+  padding: var(--space-md);
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--background-color);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  user-select: all;
+}

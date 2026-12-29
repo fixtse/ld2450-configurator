@@ -4,7 +4,16 @@
       "user": {
         "title": "Choose a sensor",
         "description": "Its zones are then drawn in **LD2450 Zones** in the sidebar.",
-        "data": { "device_id": "Sensor" }
+        "data": {
+          "device_id": "Sensor"
+        }
+      },
+      "zones": {
+        "title": "Zones already in the sensor",
+        "description": "This sensor has zones from its own settings: **{zones}**. They can be copied to LD2450 Zones, where each gets an occupancy sensor and any shape.\n\nThe sensor's own zone entities, and automations that use them, keep working either way.",
+        "data": {
+          "take_over": "Copy these zones"
+        }
       }
     },
     "abort": {
@@ -16,24 +25,38 @@
     "step": {
       "init": {
         "title": "Occupancy",
-        "data": { "off_delay": "Off delay" },
-        "data_description": { "off_delay": "How long an area stays occupied after the last person has left it." }
+        "data": {
+          "off_delay": "Off delay"
+        },
+        "data_description": {
+          "off_delay": "How long an area stays occupied after the last person has left it."
+        }
       }
     }
   },
   "entity": {
-    "binary_sensor": { "any": { "name": "Any zone occupancy" } },
+    "binary_sensor": {
+      "any": {
+        "name": "Any zone occupancy"
+      }
+    },
     "sensor": {
       "last_seen": {
         "name": "Last seen in",
         "state_attributes": {
-          "present": { "name": "Still there" },
-          "left_by": { "name": "Left by" }
+          "present": {
+            "name": "Still there"
+          },
+          "left_by": {
+            "name": "Left by"
+          }
         }
       }
     }
   },
   "exceptions": {
-    "device_missing": { "message": "The sensor's device no longer exists in Home Assistant." }
+    "device_missing": {
+      "message": "The sensor's device no longer exists in Home Assistant."
+    }
   }
 }

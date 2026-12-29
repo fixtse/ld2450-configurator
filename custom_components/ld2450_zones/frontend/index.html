@@ -58,12 +58,22 @@
                 <button id="polygon-add" class="zone-btn primary" disabled>Add zone</button>
               </div>
             </div>
+            <section id="radar-zones" aria-labelledby="radar-zones-title" hidden>
+              <h3 id="radar-zones-title"></h3>
+              <p>Shown dashed on the map. Copied here, each gets an occupancy sensor and can have any shape. The sensor's own zone entities, and automations that use them, keep working.</p>
+              <label id="radar-zones-limit" hidden><input type="checkbox" /> <span>Also detect people outside these zones. The sensor ignores them now, because its Zone Type is Detection. This also applies to its own Presence entity.</span></label>
+              <div class="notice-actions">
+                <button id="radar-zones-copy" class="zone-btn primary">Copy zones</button>
+                <button id="radar-zones-skip" class="zone-btn quiet">No thanks</button>
+              </div>
+            </section>
             <div id="polygon-zone-list"></div>
             <section id="detections" aria-labelledby="detections-title">
               <h3 id="detections-title">Detected now</h3>
               <ul id="detection-list"></ul>
               <p id="detections-none">Nobody</p>
             </section>
+            <button id="card-button" class="zone-btn" hidden>Add to a dashboard</button>
           </aside>
         </div>
       </div>
@@ -99,6 +109,23 @@
           <div class="modal-footer">
             <button id="prompt-confirm" class="btn-primary">OK</button>
             <button id="prompt-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dashboard Card Modal -->
+      <div id="card-modal" class="modal-overlay" style="display: none">
+        <div class="modal-content" role="dialog" aria-labelledby="card-title">
+          <div class="modal-header">
+            <h3 id="card-title">Add to a dashboard</h3>
+            <button id="card-close" class="close-button" aria-label="Close">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p>This card shows the zones and people live, and highlights occupied zones. Edit a dashboard, press <b>Add card</b> and choose <b>LD2450 Zones</b>, or choose <b>Manual</b> and paste this:</p>
+            <pre id="card-code" tabindex="0"></pre>
+          </div>
+          <div class="modal-footer">
+            <button id="card-copy" class="btn-primary">Copy code</button>
           </div>
         </div>
       </div>

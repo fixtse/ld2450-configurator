@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import DOMAIN
 from .entity import Ld2450Entity
 from .runtime import Ld2450ConfigEntry, SensorRuntime
 from .zones import TYPE_AREA, Zone
@@ -68,7 +69,7 @@ class AnyOccupancy(Ld2450Entity, BinarySensorEntity):
     _attr_translation_key = "any"
     # An automation it triggers can then already read which area it was
     _update_last = True
-    _unrecorded_attributes = frozenset({"zones"})
+    _unrecorded_attributes = frozenset({"zones", "targets"})
 
     def __init__(self, runtime: SensorRuntime) -> None:
         """One per sensor."""
@@ -78,8 +79,17 @@ class AnyOccupancy(Ld2450Entity, BinarySensorEntity):
         before = (self._attr_is_on, getattr(self, "_attr_extra_state_attributes", None))
         self._attr_is_on = bool(self.runtime.engine.occupied)
         zones: list[dict[str, Any]] = [
-            {k: v for k, v in z.as_dict().items() if k not in ("uid", "hold")}
+            {
+                **{k: v for k, v in z.as_dict().items() if k not in ("uid", "hold")},
+                "entity_id": self._entity_id_of(z),
+            }
             for _, z in sorted(self.runtime.zones.items())
         ]
-        self._attr_extra_state_attributes = {"zones": zones}
+        self._attr_extra_state_attributes = {"zones": zones, "targets": self.runtime.target_entities}
         return before != (self._attr_is_on, self._attr_extra_state_attributes)
+
+    def _entity_id_of(self, zone: Zone) -> str | None:
+        if zone.type != TYPE_AREA:
+            return None
+        registry = er.async_get(self.runtime.hass)
+        return registry.async_get_entity_id("binary_sensor", DOMAIN, zone.uid)

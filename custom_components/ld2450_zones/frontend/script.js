@@ -285,7 +285,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // One button for both views: it offers the one that is not shown
-  const hasZones = () => polygonZones.some((z) => z.points.length >= 3);
+  const hasZones = () => radarZones !== null || polygonZones.some((z) => z.points.length >= 3);
   const nextView = () => (hasZones() && viewMode !== "fit" ? "fit" : "full");
   function setViewMode(mode) {
     viewMode = mode;
@@ -303,7 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Show the zones and the sensor, or the sensor's full range
   function fitView(full = false) {
-    const points = polygonZones.flatMap((z) => z.points);
+    const points = [...polygonZones, ...(radarZones ? radarZones.zones : [])].flatMap((z) => z.points);
     if (polyEdit) points.push(...polyEdit.points);
     points.push([0, 0]);
     if (full || points.length < 4) {
@@ -1794,6 +1794,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let polygonZones = []; // every slot, used or not; the backend sets how many there are
   let clearTimes = new Map(); // slot -> when an occupied zone without anybody visible will clear
   let polyDevice = null; // device the zones above belong to
+  let radarZones = null; // zones in the sensor itself that can be copied: { zones, limited_by }
+  let mapEntity = null; // the entity for the dashboard card
   let polyLoaded = false; // false until its zones have been read once
   let polySaving = false;
   let polyHoverSlot = null; // zone under the pointer (canvas or list)
@@ -1881,6 +1883,7 @@ document.addEventListener("DOMContentLoaded", () => {
       polyEdit = null;
       calibration = null;
       polygonZones = [];
+      radarZones = mapEntity = null;
       renderPolygonPanel();
     }
     try {
@@ -1890,8 +1893,12 @@ document.addEventListener("DOMContentLoaded", () => {
       // Kept apart: it changes every time, and the list is only rebuilt when the zones do
       clearTimes = new Map(data.zones.filter((z) => z.clears_in != null).map((z) => [z.slot, Date.now() + z.clears_in * 1000]));
       data.zones.forEach((z) => delete z.clears_in);
-      const changed = JSON.stringify(data.zones) !== JSON.stringify(polygonZones);
+      const shown = () => JSON.stringify([polygonZones, radarZones, mapEntity]);
+      const before = shown();
       polygonZones = data.zones;
+      radarZones = data.radar_zones || null;
+      mapEntity = data.map_entity || null;
+      const changed = shown() !== before;
       const firstLoad = !polyLoaded;
       polyLoaded = true;
       if (firstLoad) fitView();
@@ -2295,6 +2302,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderPolygonPanel() {
     const list = document.getElementById("polygon-zone-list");
     document.querySelector(".zone-panel-head").hidden = calibration !== null;
+    renderRadarZones();
+    document.getElementById("card-button").hidden = !mapEntity || polyEdit !== null || calibration !== null;
     const calibrate = document.getElementById("calibrate-button");
     calibrate.hidden = !angleEntity();
     calibrate.disabled = !polyLoaded || polyEdit !== null || calibration !== null;
@@ -2327,6 +2336,82 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     renderToolbar();
     updateZoneOccupancy();
+  }
+
+  // ---------- Zones in the sensor itself ----------
+  let radarBusy = false;
+  function renderRadarZones() {
+    const box = document.getElementById("radar-zones");
+    box.hidden = !radarZones || polyEdit !== null || calibration !== null;
+    if (box.hidden) return;
+    const n = radarZones.zones.length;
+    document.getElementById("radar-zones-title").textContent = `This sensor has ${n} zone${n === 1 ? "" : "s"} of its own`;
+    document.getElementById("radar-zones-limit").hidden = !radarZones.limited_by;
+    box.querySelectorAll("button").forEach((b) => (b.disabled = radarBusy));
+  }
+
+  async function finishRadarZones(copy) {
+    const { zones, limited_by: limitedBy } = radarZones;
+    const deviceId = polyDevice;
+    const openUp = copy && limitedBy && document.querySelector("#radar-zones-limit input").checked;
+    radarBusy = true;
+    renderRadarZones();
+    try {
+      await command("radar_zones", { device_id: deviceId, take_over: copy });
+      if (copy) showToast(`${zones.length === 1 ? "Zone" : `${zones.length} zones`} copied. Click one to change its name or shape.`, "success");
+      if (openUp) await callService("select.select_option", { entity_id: limitedBy, option: "Disabled" });
+    } catch (error) {
+      showToast(`Could not finish: ${errorText(error)}`, "error");
+    }
+    radarBusy = false;
+    renderRadarZones();
+    await loadPolygonZones();
+  }
+
+  function drawRadarZones() {
+    if (!radarZones || polyEdit || calibration) return;
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = "#b8c1d8";
+    ctx.lineWidth = 1.5;
+    radarZones.zones.forEach(({ name, points }) => {
+      tracePolygon(points, true);
+      ctx.stroke();
+      const [cx, cy] = polygonCenter(points);
+      drawLabel(name, scaleX(cx), scaleY(cy), "#b8c1d8");
+    });
+    ctx.setLineDash([]);
+  }
+
+  // ---------- Dashboard card ----------
+  function setupCardModal() {
+    const modal = document.getElementById("card-modal");
+    const code = document.getElementById("card-code");
+    const button = document.getElementById("card-button");
+    const close = () => {
+      modal.style.display = "none";
+      button.focus();
+    };
+    button.addEventListener("click", () => {
+      code.textContent = `type: custom:ld2450-zones-card\nentity: ${mapEntity}`;
+      modal.style.display = "flex";
+      document.getElementById("card-copy").focus();
+    });
+    document.getElementById("card-close").addEventListener("click", close);
+    modal.addEventListener("click", (e) => e.target === modal && close());
+    document.addEventListener("keydown", (e) => e.key === "Escape" && modal.style.display !== "none" && close());
+    document.getElementById("card-copy").addEventListener("click", async () => {
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        copied = true;
+      } catch {
+        // Browsers only offer the clipboard over https; select the text and copy that
+        getSelection().selectAllChildren(code);
+        copied = document.execCommand("copy");
+      }
+      if (copied) close();
+      showToast(copied ? "Code copied" : "The code is selected; copy it with Ctrl+C", copied ? "success" : "info");
+    });
   }
 
   function polygonRow(zone) {
@@ -2619,6 +2704,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function drawPolygonZones() {
+    drawRadarZones();
     polygonZones.forEach((zone) => {
       if ((polyEdit && zone.slot === polyEdit.slot) || zone.points.length < 3) return;
       const color = polyColor(zone.slot);
@@ -3159,6 +3245,9 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("polygon-add").addEventListener("click", addPolygonZone);
     document.getElementById("door-add").addEventListener("click", addDoor);
     document.getElementById("calibrate-button").addEventListener("click", startCalibration);
+    document.getElementById("radar-zones-copy").addEventListener("click", () => finishRadarZones(true));
+    document.getElementById("radar-zones-skip").addEventListener("click", () => finishRadarZones(false));
+    setupCardModal();
     document.addEventListener("keydown", onPolygonKey);
     window.addEventListener("beforeunload", (e) => polyDirty() && e.preventDefault());
     renderPolygonPanel();

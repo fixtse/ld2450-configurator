@@ -224,3 +224,40 @@ def test_zone_survives_storage():
     door = {"zone": 2, "edge": 1, "at": 900, "width": 800}
     first = zone(4, "Door", box(0, 0, 100, 100), type="entry", hold=120, door=door)
     assert zones.Zone.from_dict(first.as_dict()) == first
+
+
+def imported(*rectangles, exclude=False, angle=0, mirrored=False, used=()):
+    return zones.import_rectangles(
+        list(rectangles), exclude=exclude, angle=angle, mirrored=mirrored, used=list(used)
+    )
+
+
+def test_radar_zones_become_areas_in_free_slots():
+    made = imported(("Sofa", (-500, 1000, 500, 2000)), ("Zone 2", (0, 0, 100, 100)), used=[HALL])
+    assert [(z.slot, z.name, z.type) for z in made] == [(1, "Sofa", "zone"), (3, "Zone 2", "zone")]
+    assert made[0].points == box(-500, 1000, 500, 2000)
+
+
+def test_radar_filter_zones_become_exclusions_with_free_numbers():
+    used = [zone(1, "Exclusion 1", box(0, 0, 1, 1), type="exclusion")]
+    made = imported(("a", (0, 0, 9, 9)), ("b", (0, 0, 9, 9)), exclude=True, used=used)
+    assert [(z.name, z.type) for z in made] == [("Exclusion 2", "exclusion"), ("Exclusion 3", "exclusion")]
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+@pytest.mark.parametrize("angle", [0, 30, -90])
+def test_radar_zones_turn_like_the_targets(angle, mirrored):
+    from math import cos, radians, sin
+
+    [made] = imported(("Sofa", (200, 1000, 900, 2000)), angle=angle, mirrored=mirrored)
+    for x, y in ((500, 1500), (250, 1050), (100, 1500), (500, 2100), (-500, 1500)):
+        # The firmware's publish_target_position
+        x1, a = -x if mirrored else x, radians(angle)
+        shown = (x1 * cos(a) + y * sin(a), y * cos(a) - x1 * sin(a))
+        assert made.contains(shown) == (200 < x < 900 and 1000 < y < 2000)
+
+
+def test_radar_zones_need_free_slots():
+    full = [zone(i, f"z{i}", box(0, 0, 9, 9)) for i in range(1, zones.MAX_SLOTS + 1)]
+    with pytest.raises(zones.InvalidZone):
+        imported(("Sofa", (0, 0, 9, 9)), used=full)

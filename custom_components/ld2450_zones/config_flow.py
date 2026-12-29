@@ -10,14 +10,19 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
 
-from .const import CONF_DEVICE_ID, CONF_OFF_DELAY, DEFAULT_OFF_DELAY, DOMAIN
-from .runtime import Ld2450ConfigEntry, find_target_entities
+from .const import CONF_DEVICE_ID, CONF_OFF_DELAY, CONF_ZONES, DEFAULT_OFF_DELAY, DOMAIN
+from .runtime import Ld2450ConfigEntry, find_target_entities, read_radar_zones
 
 
 class Ld2450ConfigFlow(ConfigFlow, domain=DOMAIN):
     """One entry per sensor."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Remember the sensor between the steps."""
+        self._device_id = ""
+        self._name = ""
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose among the devices that report LD2450 targets."""
@@ -34,7 +39,10 @@ class Ld2450ConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and (device_id := user_input[CONF_DEVICE_ID]) in available:
             await self.async_set_unique_id(device_id)
             self._abort_if_unique_id_configured()
-            return self.async_create_entry(title=available[device_id], data={CONF_DEVICE_ID: device_id})
+            self._device_id, self._name = device_id, available[device_id]
+            if read_radar_zones(self.hass, device_id):
+                return await self.async_step_zones()
+            return self.async_create_entry(title=self._name, data={CONF_DEVICE_ID: device_id})
         if not available:
             return self.async_abort(reason="already_configured" if sensors else "no_sensors")
         options = [
@@ -50,6 +58,22 @@ class Ld2450ConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
                 }
             ),
+        )
+
+    async def async_step_zones(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Offer to take over the zones that were set in the sensor itself."""
+        radar = read_radar_zones(self.hass, self._device_id)
+        if user_input is not None:
+            data: dict[str, Any] = {CONF_DEVICE_ID: self._device_id}
+            if not user_input["take_over"]:
+                data[CONF_ZONES] = []
+            elif radar:  # otherwise the page offers it once they can be read again
+                data[CONF_ZONES] = [z.as_dict() for z in radar.zones]
+            return self.async_create_entry(title=self._name, data=data)
+        return self.async_show_form(
+            step_id="zones",
+            data_schema=vol.Schema({vol.Required("take_over", default=True): selector.BooleanSelector()}),
+            description_placeholders={"zones": ", ".join(z.name for z in radar.zones) if radar else ""},
         )
 
     @staticmethod

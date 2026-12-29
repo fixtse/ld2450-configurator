@@ -20,10 +20,32 @@ They are added to the sensor's own device:
 | Entity | |
 |---|---|
 | `<area> occupancy` | One per area: somebody is inside. |
-| `Any zone occupancy` | Somebody is in any of the areas. Its `zones` attribute has the shapes of all zones, for maps on dashboards. |
+| `Any zone occupancy` | Somebody is in any of the areas. Its attributes have what the map card needs: the shapes of all zones (`zones`) and the target entities (`targets`). |
 | `Last seen in` | The area the last person is or was in, or the door they left through. Attributes: `present` (still there) and `left_by` (the door, if they left). |
 
 Doors and exclusion zones have no entities: they only make the areas more accurate. An area stays occupied for 15 seconds after it empties; change that with **Configure** on the integration.
+
+## Dashboard card
+
+The integration comes with a map card; there is no resource to add. It shows the zones and people live. Occupied zones are filled, outlined and marked **Occupied**, and are named at the top and in the list below the map. Click a zone for its history.
+
+Edit a dashboard, press **Add card** and choose **LD2450 Zones**, or choose **Manual** and paste this. **Add to a dashboard** on the LD2450 Zones page gives you the code with your sensor filled in.
+
+```yaml
+type: custom:ld2450-zones-card
+entity: binary_sensor.your_sensor_any_zone_occupancy
+title: Hallway     # optional
+list: true         # optional: the list of zones below the map
+exclusions: true   # optional: show exclusion zones
+```
+
+If the card is not found right after an update, reload the browser page.
+
+## Zones already set in the sensor
+
+The firmware has up to three rectangular zones of its own (`Zone-1 X1` … `Zone-3 Y2`). When you add a sensor that uses them, the integration offers to copy them, and the LD2450 Zones page offers it for sensors added before. Each becomes a zone here with the same shape and an occupancy sensor, and keeps the name if you renamed its Presence entity. With **Zone Type** set to *Filter* they become exclusion zones.
+
+Copying changes nothing in the sensor: its `Zone-1 Presence` and other zone entities, and automations that use them, keep working. New installations have those entities disabled; enable the `X1` to `Y2` ones for the zones to be found.
 
 ## Zones
 

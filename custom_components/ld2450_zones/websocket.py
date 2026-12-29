@@ -22,7 +22,7 @@ type Handler = Callable[[HomeAssistant, SensorRuntime, dict[str, Any]], Awaitabl
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_devices, ws_zones, ws_save, ws_move, ws_delete):
+    for command in (ws_devices, ws_zones, ws_save, ws_move, ws_delete, ws_radar_zones):
         websocket_api.async_register_command(hass, command)
 
 
@@ -96,7 +96,17 @@ async def ws_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, A
                 "occupancy_entity": registry.async_get_entity_id("binary_sensor", DOMAIN, zone.uid),
             }
         )
-    return {"zones": zones}
+    radar = runtime.radar_zones()
+    return {
+        "zones": zones,
+        "map_entity": registry.async_get_entity_id("binary_sensor", DOMAIN, f"{runtime.entry.entry_id}_any"),
+        # Zones in the sensor itself that can be taken over
+        "radar_zones": radar
+        and {
+            "zones": [{"name": z.name, "type": z.type, "points": z.points} for z in radar.zones],
+            "limited_by": radar.limited_by,
+        },
+    }
 
 
 @_command(
@@ -118,3 +128,9 @@ async def ws_move(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, An
 async def ws_delete(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, Any]) -> None:
     """Delete zones."""
     await runtime.async_delete_zones(msg["slots"])
+
+
+@_command("radar_zones", {vol.Required("take_over"): bool})
+async def ws_radar_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, Any]) -> None:
+    """Take over the zones in the sensor itself, or stop offering it."""
+    await runtime.async_finish_radar_zones(msg["take_over"])

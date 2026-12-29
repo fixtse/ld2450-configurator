@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_DEVICE_ID, DOMAIN, PANEL_ELEMENT, PANEL_URL
+from .const import CONF_DEVICE_ID, CONF_ZONES, DOMAIN, PANEL_ELEMENT, PANEL_URL
 from .runtime import Ld2450ConfigEntry, SensorRuntime, zone_store
 from .websocket import async_register_commands
 from .zones import Zone
@@ -32,6 +32,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         [StaticPathConfig(base, str(Path(__file__).parent / "frontend"), cache_headers=False)]
     )
     async_register_commands(hass)
+    # The map card, ready to use on every dashboard
+    frontend.add_extra_js_url(hass, f"{base}/card.js")
     return True
 
 
@@ -40,10 +42,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: Ld2450ConfigEntry) -> bo
     if dr.async_get(hass).async_get(entry.data[CONF_DEVICE_ID]) is None:
         raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="device_missing")
 
-    stored = await zone_store(hass, entry.entry_id).async_load() or {"zones": []}
+    stored = await zone_store(hass, entry.entry_id).async_load() or {
+        "zones": entry.data.get(CONF_ZONES, []),
+        "radar_zones_done": CONF_ZONES in entry.data,
+    }
     zones = [Zone.from_dict(z) for z in stored["zones"]]
 
-    entry.runtime_data = SensorRuntime(hass, entry, zones)
+    entry.runtime_data = SensorRuntime(
+        hass, entry, zones, radar_zones_done=stored.get("radar_zones_done", False)
+    )
     entry.runtime_data.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

@@ -14,7 +14,7 @@ first corner, and width. The page derives the points from it.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from math import hypot
+from math import cos, hypot, radians, sin
 from typing import Any
 from uuid import uuid4
 
@@ -163,6 +163,39 @@ def check_door(door: Any, slot: int) -> dict[str, int] | None:
         or not 0 < result["width"] <= 5000
     ):
         raise InvalidZone("Invalid door")
+    return result
+
+
+def import_rectangles(
+    rectangles: list[tuple[str, tuple[float, float, float, float]]],
+    *,
+    exclude: bool,
+    angle: float,
+    mirrored: bool,
+    used: list[Zone],
+) -> list[Zone]:
+    """Make zones of the radar's own ones: (name, (x1, y1, x2, y2)), in free slots.
+
+    The radar compares its zones with positions as it measures them, so they are
+    turned the same way as the firmware turns the targets.
+    """
+    slots = iter(sorted(set(range(1, MAX_SLOTS + 1)) - {z.slot for z in used}))
+    names = {z.name for z in used}
+    turn = radians(angle)
+    result = []
+    for name, (x1, y1, x2, y2) in rectangles:
+        if (slot := next(slots, None)) is None:
+            raise InvalidZone(f"A sensor can have up to {MAX_SLOTS} zones")
+        if exclude:
+            name = next(n for i in range(1, MAX_SLOTS + 2) if (n := f"Exclusion {i}") not in names)
+        names.add(name)
+        points = []
+        for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2)):
+            x = -x if mirrored else x
+            points.append([x * cos(turn) + y * sin(turn), y * cos(turn) - x * sin(turn)])
+        result.append(
+            Zone(slot, name[:MAX_NAME], check_points(points), TYPE_EXCLUSION if exclude else TYPE_AREA)
+        )
     return result
 
 

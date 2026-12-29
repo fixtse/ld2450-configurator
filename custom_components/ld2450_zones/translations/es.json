@@ -4,7 +4,16 @@
       "user": {
         "title": "Elige un sensor",
         "description": "Después, sus zonas se dibujan en **LD2450 Zones**, en la barra lateral.",
-        "data": { "device_id": "Sensor" }
+        "data": {
+          "device_id": "Sensor"
+        }
+      },
+      "zones": {
+        "title": "Zonas que ya están en el sensor",
+        "description": "Este sensor tiene zonas en sus propios ajustes: **{zones}**. Se pueden copiar a LD2450 Zones, donde cada una tiene un sensor de ocupación y la forma que quieras.\n\nLas entidades de zona del propio sensor, y las automatizaciones que las usan, siguen funcionando en ambos casos.",
+        "data": {
+          "take_over": "Copiar estas zonas"
+        }
       }
     },
     "abort": {
@@ -16,24 +25,38 @@
     "step": {
       "init": {
         "title": "Ocupación",
-        "data": { "off_delay": "Retardo de apagado" },
-        "data_description": { "off_delay": "Cuánto tiempo sigue ocupada un área después de que salga la última persona." }
+        "data": {
+          "off_delay": "Retardo de apagado"
+        },
+        "data_description": {
+          "off_delay": "Cuánto tiempo sigue ocupada un área después de que salga la última persona."
+        }
       }
     }
   },
   "entity": {
-    "binary_sensor": { "any": { "name": "Ocupación en cualquier zona" } },
+    "binary_sensor": {
+      "any": {
+        "name": "Ocupación en cualquier zona"
+      }
+    },
     "sensor": {
       "last_seen": {
         "name": "Visto por última vez en",
         "state_attributes": {
-          "present": { "name": "Sigue ahí" },
-          "left_by": { "name": "Salió por" }
+          "present": {
+            "name": "Sigue ahí"
+          },
+          "left_by": {
+            "name": "Salió por"
+          }
         }
       }
     }
   },
   "exceptions": {
-    "device_missing": { "message": "El dispositivo del sensor ya no existe en Home Assistant." }
+    "device_missing": {
+      "message": "El dispositivo del sensor ya no existe en Home Assistant."
+    }
   }
 }
