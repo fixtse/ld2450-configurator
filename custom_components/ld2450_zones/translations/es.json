@@ -5,7 +5,11 @@
         "title": "Elige un sensor",
         "description": "Después, sus zonas se dibujan en **LD2450 Zones**, en la barra lateral.",
         "data": {
-          "device_id": "Sensor"
+          "device_id": "Sensor",
+          "usage": "Aquí la gente sobre todo…"
+        },
+        "data_description": {
+          "usage": "Ajusta cuánto tiempo siguen ocupadas las áreas. Puedes cambiarlo después."
         }
       },
       "zones": {
@@ -24,12 +28,23 @@
   "options": {
     "step": {
       "init": {
-        "title": "Ocupación",
+        "title": "¿Qué hace la gente aquí?",
+        "description": "Al cambiarlo se ponen tiempos nuevos, que puedes ajustar en el paso siguiente. También ajusta el Timeout de la entidad Presence del propio sensor.",
         "data": {
-          "off_delay": "Retardo de apagado"
+          "usage": "Aquí la gente sobre todo…"
+        }
+      },
+      "times": {
+        "title": "Tiempos",
+        "data": {
+          "off_delay": "Después de que alguien sale",
+          "hold": "Alguien quieto, con puertas dibujadas",
+          "hold_without_doors": "Nadie visible, sin puertas"
         },
         "data_description": {
-          "off_delay": "Cuánto tiempo sigue ocupada un área después de que salga la última persona."
+          "off_delay": "Cuánto tiempo sigue ocupada un área después de que alguien sale por una puerta o pasa a otra área.",
+          "hold": "El radar pierde a quien no se mueve. Si el sensor tiene puertas y alguien desaparece lejos de ellas, su área sigue ocupada este tiempo.",
+          "hold_without_doors": "Sin puertas no se puede saber si alguien salió o está quieto. Su área sigue ocupada este tiempo."
         }
       }
     }
@@ -57,6 +72,15 @@
   "exceptions": {
     "device_missing": {
       "message": "El dispositivo del sensor ya no existe en Home Assistant."
+    }
+  },
+  "selector": {
+    "usage": {
+      "options": {
+        "walk_through": "Pasa: pasillo, escaleras, entrada",
+        "move_around": "Se mueve: cocina, baño, lavandería",
+        "sit_or_sleep": "Se sienta o duerme: sala, dormitorio, oficina"
+      }
     }
   }
 }

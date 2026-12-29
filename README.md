@@ -8,7 +8,7 @@ A Home Assistant integration for LD2450 mmWave sensors running ESPHome (fixtse U
 
 1. Click the button above, or add `https://github.com/fixtse/ld2450-configurator` to the Home Assistant **Marketplace** (formerly HACS) as a custom repository of type *Integration*, and install **LD2450 Zones**. Without the Marketplace, copy `custom_components/ld2450_zones` into the `custom_components` folder of your configuration.
 2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → LD2450 Zones** and choose your sensor. Repeat this for each sensor.
+3. Go to **Settings → Devices & services → Add integration → LD2450 Zones** and choose your sensor and what people mostly do there: walk through, move around, or sit or sleep. Repeat this for each sensor.
 4. Open **LD2450 Zones** in the sidebar and draw your zones. Only administrators see this page.
 
 Needs Home Assistant 2026.12 or newer.
@@ -23,7 +23,22 @@ They are added to the sensor's own device:
 | `Any zone occupancy` | Somebody is in any of the areas. Its attributes have what the map card needs: the shapes of all zones (`zones`) and the target entities (`targets`). |
 | `Last seen in` | The area the last person is or was in, or the door they left through. Attributes: `present` (still there) and `left_by` (the door, if they left). |
 
-Doors and exclusion zones have no entities: they only make the areas more accurate. An area stays occupied for 15 seconds after it empties; change that with **Configure** on the integration.
+Doors and exclusion zones have no entities: they only make the areas more accurate.
+
+## What people do there
+
+This decides how long an area stays occupied. Choose what people mostly do in the place where the sensor is:
+
+| | Walk through | Move around | Sit or sleep |
+|---|---|---|---|
+| For example | Hallway, stairs, entrance | Kitchen, bathroom, laundry | Living room, bedroom, office |
+| After someone leaves by a door or goes to another area | 15 s | 15 s | 30 s |
+| Someone disappears away from the doors (sitting still) | 30 s | 5 min | 20 min |
+| Someone disappears and no doors are drawn | 15 s | 2 min | 10 min |
+
+Draw the doors, so that the sensor can tell leaving from sitting still and clears soon after someone leaves.
+
+You choose this when you add the sensor. Change it, or single times, at the top of the LD2450 Zones page or with **Configure** on the integration. Another choice replaces times you changed by hand, and sets the **Timeout** of the sensor's own Presence entity to the last row of the table. Sensors added before version 2.5 keep their times until you choose.
 
 ## Dashboard card
 
@@ -52,7 +67,7 @@ Copying changes nothing in the sensor: its `Zone-1 Presence` and other zone enti
 - **Draw**: press **Add zone** and click each corner; click the first corner, double-click or press Enter to close the shape.
 - **Edit**: click a zone, then drag its corners, the **+** on a side, or the whole zone. Corners snap to other corners (hold Alt to turn that off), and can be typed in mm. Ctrl+Z undoes, Delete removes the selected corner, the arrow keys nudge it, Enter saves and Esc cancels.
 - **Exclusion zones** hide the targets inside them from every other zone: fans, curtains, detections through a wall. They are grey and numbered automatically. (The sensor's own Presence entity is not affected.)
-- **Entry/exit zones** mark where people come in and leave. Once there is one, someone who disappears anywhere else keeps their area occupied until they are seen again, or until 30 seconds after they were last seen. **Clear anyway after** in the entry/exit zone changes that time; the longest one counts. This works for the last person seen: while another target is still visible, an area clears normally. Meanwhile the zone list shows **Clears in … s** instead of **Occupied**.
+- **Entry/exit zones** mark where people come in and leave. Once there is one, someone who disappears anywhere else keeps their area occupied until they are seen again, or until the time for [what people do there](#what-people-do-there) has passed. This works for the last person seen: while another target is still visible, an area clears normally. Meanwhile the zone list shows **Clears in … s** instead of **Occupied**.
 - **Add door** puts a door on a wall of a detection zone: click the wall, then drag the door along it or drag its ends to set the width. A wall can have several doors. Each one is an entry/exit zone whose margins are worked out from its size and position, and it follows its wall when the zone is moved, reshaped or deleted. Someone who disappears up to 30 cm outside those margins also counts as gone, because the radar often loses people just before a door. **Attach to wall** turns an entry/exit zone drawn by hand into a door.
 - **Calibrate** sets the sensor up from two short walks: stand still near the sensor and walk 2 to 3 m straight away from it, which gives the installation angle, then face it and walk to your right, which shows whether left and right are swapped (**Upside Down Mounting**). Each walk is recognised by itself when you stand still; one beep means go and two mean done. The map previews the result, and existing zones can turn with it. **Adjust by hand** instead offers a line along a wall (recorded or clicked), a slider and **Make vertical** / **Make horizontal**. Needs a firmware with the Installation Angle entity.
 - There can be up to 100 zones per sensor.

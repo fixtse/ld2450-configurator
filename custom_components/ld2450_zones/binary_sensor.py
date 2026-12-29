@@ -80,7 +80,7 @@ class AnyOccupancy(Ld2450Entity, BinarySensorEntity):
         self._attr_is_on = bool(self.runtime.engine.occupied)
         zones: list[dict[str, Any]] = [
             {
-                **{k: v for k, v in z.as_dict().items() if k not in ("uid", "hold")},
+                **{k: v for k, v in z.as_dict().items() if k != "uid"},
                 "entity_id": self._entity_id_of(z),
             }
             for _, z in sorted(self.runtime.zones.items())

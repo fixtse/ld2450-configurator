@@ -16,7 +16,7 @@ from homeassistant.loader import async_get_integration
 from .const import CONF_DEVICE_ID, CONF_ZONES, DOMAIN, PANEL_ELEMENT, PANEL_URL
 from .runtime import Ld2450ConfigEntry, SensorRuntime, zone_store
 from .websocket import async_register_commands
-from .zones import Zone
+from .zones import TYPE_ENTRY, Zone
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -47,6 +47,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: Ld2450ConfigEntry) -> bo
         "radar_zones_done": CONF_ZONES in entry.data,
     }
     zones = [Zone.from_dict(z) for z in stored["zones"]]
+    # Until 2.4 each entry zone had a hold time, and the longest one counted
+    holds = [z["hold"] for z in stored["zones"] if z.get("type") == TYPE_ENTRY and "hold" in z]
+    if holds and "hold" not in entry.options:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "hold": max(holds)})
 
     entry.runtime_data = SensorRuntime(
         hass, entry, zones, radar_zones_done=stored.get("radar_zones_done", False)
@@ -71,7 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Ld2450ConfigEntry) -> bo
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: Ld2450ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    entry.runtime_data.async_options_updated()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Ld2450ConfigEntry) -> bool:

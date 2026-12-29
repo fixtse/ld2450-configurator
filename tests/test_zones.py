@@ -24,12 +24,12 @@ def zone(slot, name, points, **extra):
 KITCHEN = zone(1, "Kitchen", box(-1000, 1000, 1000, 2000))
 HALL = zone(2, "Hall", box(-1000, 2000, 1000, 4000))
 FAN = zone(3, "Fan", box(500, 1000, 1000, 1500), type="exclusion")
-DOOR = zone(4, "Front door", box(-1000, 3500, 1000, 4300), type="entry", hold=60)
+DOOR = zone(4, "Front door", box(-1000, 3500, 1000, 4300), type="entry")
 
 
 class Home:
-    def __init__(self, *used, off_delay=15):
-        self.engine = zones.OccupancyEngine(list(used), off_delay)
+    def __init__(self, *used, off_delay=15, hold=30, without=0):
+        self.engine = zones.OccupancyEngine(list(used), zones.Timing(off_delay, hold, without))
         self.now = 0
 
     def see(self, *targets, after=1):
@@ -60,7 +60,7 @@ def test_returning_restarts_the_off_delay():
     assert home.see(None, after=1) == set()
 
 
-def test_no_hold_without_entry_zone():
+def test_no_hold_without_entry_zone_by_default():
     home = Home(KITCHEN, off_delay=0)
     home.see((100, 1500))
     assert home.see(None) == set()
@@ -73,7 +73,7 @@ def test_exclusion_hides_targets():
 
 
 def test_sitting_still_is_held_for_the_hold_time():
-    home = Home(KITCHEN, HALL, DOOR, FAN, off_delay=0)
+    home = Home(KITCHEN, HALL, DOOR, FAN, off_delay=0, hold=60)
     home.see((100, 3000))
     home.see((100, 1500))
     assert home.see(None) == {"Kitchen"}
@@ -122,8 +122,7 @@ def test_lost_just_before_the_door():
 
 def test_hold_and_off_delay_do_not_add_up():
     for hold, off_delay, total in ((30, 15, 30), (10, 15, 15), (30, 0, 30)):
-        door = zone(4, "Front door", DOOR.points, type="entry", hold=hold)
-        home = Home(KITCHEN, HALL, door, off_delay=off_delay)
+        home = Home(KITCHEN, HALL, DOOR, off_delay=off_delay, hold=hold)
         home.see((100, 1500))
         home.see(None)
         assert home.engine.clear_at == {KITCHEN.uid: home.now + total}
@@ -136,9 +135,47 @@ def test_hold_and_off_delay_do_not_add_up():
         assert home.engine.occupied == set()
 
 
-def test_hold_time_limits():
-    assert zone(4, "Door", DOOR.points, type="entry").hold == 30
-    assert zone(4, "Door", DOOR.points, type="entry", hold=1).hold == 10
+def test_hold_without_doors():
+    home = Home(KITCHEN, HALL, off_delay=15, hold=900, without=300)
+    home.see((100, 3000))
+    home.see((100, 1500))
+    home.see(None)
+    assert home.engine.clear_at[KITCHEN.uid] == home.now + 300
+    assert home.see(None, after=20) == {"Kitchen"}  # the area they came from clears as usual
+    assert home.see(None, after=279) == {"Kitchen"}
+    assert home.see(None) == set()
+
+
+@pytest.mark.parametrize(("usage", "left", "still", "no_doors"), [
+    ("walk_through", 15, 30, 15),
+    ("move_around", 15, 300, 120),
+    ("sit_or_sleep", 30, 1200, 600),
+])
+def test_usages(usage, left, still, no_doors):
+    for used, spot, expected in (
+        ([KITCHEN, HALL, DOOR], (100, 3800), left),
+        ([KITCHEN, HALL, DOOR], (100, 1500), still),
+        ([KITCHEN, HALL], (100, 1500), no_doors),
+    ):
+        engine = zones.OccupancyEngine(used, zones.USAGES[usage])
+        engine.update([spot], 0)
+        engine.update([None], 1)
+        assert engine.occupied
+        assert set(engine.clear_at.values()) == {1 + expected}
+
+
+def test_changing_the_times_while_somebody_sits_still():
+    home = Home(KITCHEN, HALL, DOOR)
+    home.see((100, 1500))
+    home.see(None)
+    home.engine.timing = zones.USAGES["move_around"]
+    assert home.see(None, after=60) == {"Kitchen"}
+    home.engine.timing = zones.USAGES["walk_through"]
+    assert home.see(None, after=0) == set()
+
+
+def test_hold_of_older_versions_is_accepted():
+    assert zone(4, "Door", DOOR.points, type="entry", hold=60).points == DOOR.points
 
 
 def test_no_slack_around_entry_zones_drawn_by_hand():
@@ -222,7 +259,7 @@ def test_invalid_zones_are_refused(bad):
 
 def test_zone_survives_storage():
     door = {"zone": 2, "edge": 1, "at": 900, "width": 800}
-    first = zone(4, "Door", box(0, 0, 100, 100), type="entry", hold=120, door=door)
+    first = zone(4, "Door", box(0, 0, 100, 100), type="entry", door=door)
     assert zones.Zone.from_dict(first.as_dict()) == first
 
 

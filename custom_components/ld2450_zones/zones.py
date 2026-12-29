@@ -5,7 +5,7 @@ Coordinates are in mm, in the radar's coordinate system. Zone types:
 - "exclusion": targets inside are ignored by everything else
 - "entry": where people come in and leave. Once there is one, somebody who
   disappears anywhere else is taken to be sitting still, and keeps their area
-  occupied until the zone's hold time after they were last seen.
+  occupied until the hold time after they were last seen.
 An entry zone can be a door on a wall of an area: {zone, edge, at, width} =
 slot of the area, side, distance in mm of the door's centre from the side's
 first corner, and width. The page derives the points from it.
@@ -27,13 +27,34 @@ MAX_SLOTS = 100
 MAX_POINTS = 16
 MAX_COORDINATE = 10000
 MAX_NAME = 60
-DEFAULT_HOLD = 30  # seconds
-MIN_HOLD = 10
-MAX_HOLD = 3600
 # The radar often loses people a little before they reach a door
 DOOR_SLACK = 300  # mm
 
 type Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Timing:
+    """How long areas stay occupied, in seconds."""
+
+    # After somebody left through a door or went to another area
+    off_delay: int = 15
+    # After somebody disappeared away from the doors, so is probably sitting still
+    hold: int = 30
+    # After somebody disappeared and there are no doors to tell whether they left
+    hold_without_doors: int = 0
+
+
+MAX_TIME = 3600
+NO_USAGE = Timing()  # sensors set up before 2.5
+USAGES = {
+    # Hallway, stairs, entrance: nobody stays, so somebody who disappears has left
+    "walk_through": Timing(15, 30, 15),
+    # Kitchen, bathroom, laundry: people stay a while, but rarely without moving
+    "move_around": Timing(15, 300, 120),
+    # Living room, bedroom, office: people do not move for a long time
+    "sit_or_sleep": Timing(30, 1200, 600),
+}
 
 
 class InvalidZone(ValueError):
@@ -48,7 +69,6 @@ class Zone:
     name: str
     points: list[list[int]]
     type: str = TYPE_AREA
-    hold: int = DEFAULT_HOLD
     door: dict[str, int] | None = None
     # Identifies the zone's entity. Slots are reused, this is not.
     uid: str = field(default_factory=lambda: uuid4().hex)
@@ -66,7 +86,6 @@ class Zone:
             name=name,
             points=check_points(data.get("points")),
             type=zone_type,
-            hold=max(MIN_HOLD, min(_integer(data.get("hold") or DEFAULT_HOLD), MAX_HOLD)),
             door=check_door(data.get("door"), slot) if zone_type == TYPE_ENTRY else None,
         )
         if data.get("uid"):
@@ -213,9 +232,9 @@ class LastSeen:
 class OccupancyEngine:
     """Works out which areas are occupied from the target positions."""
 
-    def __init__(self, zones: list[Zone], off_delay: float) -> None:
+    def __init__(self, zones: list[Zone], timing: Timing) -> None:
         """Start with nobody seen."""
-        self.off_delay = off_delay
+        self.timing = timing  # can be replaced; call update() afterwards
         self.occupied: set[str] = set()  # uids of areas
         self.last_seen = LastSeen()
         self.next_check: float | None = None  # when time alone changes the result
@@ -258,8 +277,8 @@ class OccupancyEngine:
 
         held: set[str] = set()
         checks = []
-        if self.entries and self._gone_at is not None:
-            until = self._gone_at + max(z.hold for z in self.entries)
+        if self._gone_at is not None:
+            until = self._gone_at + (self.timing.hold if self.entries else self.timing.hold_without_doors)
             if now < until:
                 held = self._last_areas
                 if held:
@@ -269,7 +288,7 @@ class OccupancyEngine:
             self._off_at.pop(uid, None)
         # The off delay runs during the hold, so the two do not add up
         for uid in self.occupied - inside:
-            self._off_at.setdefault(uid, now + self.off_delay)
+            self._off_at.setdefault(uid, now + self.timing.off_delay)
         expired = {uid for uid, at in self._off_at.items() if at <= now and uid not in held}
         for uid in expired:
             del self._off_at[uid]

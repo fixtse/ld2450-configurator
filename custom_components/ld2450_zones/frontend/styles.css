@@ -1321,6 +1321,58 @@ button:focus-visible {
 }
 
 /* Zones in the sensor itself, offered for copying */
+#usage {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-md) var(--space-md) 0;
+}
+
+#usage[hidden],
+#usage [hidden] {
+  display: none;
+}
+
+#usage h3 {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+#usage p,
+#usage summary {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+#usage summary {
+  cursor: pointer;
+}
+
+/* Before the first choice: one per line, with its examples */
+#usage-choices.ask {
+  grid-template-columns: 1fr;
+}
+
+#usage-choices.ask .zone-btn {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0 var(--space-sm);
+  height: auto;
+  padding: var(--space-sm);
+  text-align: left;
+}
+
+#usage-choices small {
+  color: var(--text-secondary);
+}
+
+#usage-choices:not(.ask) small {
+  display: none;
+}
+
 #radar-zones {
   display: grid;
   gap: var(--space-sm);

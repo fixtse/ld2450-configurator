@@ -1795,13 +1795,14 @@ document.addEventListener("DOMContentLoaded", () => {
   let clearTimes = new Map(); // slot -> when an occupied zone without anybody visible will clear
   let polyDevice = null; // device the zones above belong to
   let radarZones = null; // zones in the sensor itself that can be copied: { zones, limited_by }
+  let settings = null; // what people do here, and the times: { usage, off_delay, hold, hold_without_doors }
   let mapEntity = null; // the entity for the dashboard card
   let polyLoaded = false; // false until its zones have been read once
   let polySaving = false;
   let polyHoverSlot = null; // zone under the pointer (canvas or list)
   let polyGuides = null; // alignment guides shown while snapping
   let polyCursor = null; // next corner preview while drawing, in mm
-  // Active edit: { slot, mode: "draw" | "edit", name, type, hold, points, original, history, selected, hover,
+  // Active edit: { slot, mode: "draw" | "edit", name, type, points, original, history, selected, hover,
   // isDoor, door (see "Doors"), doors (those on this zone's walls, each with its slot) }
   let polyEdit = null;
   // Active pointer gesture: { type: "vertex" | "shape" | "pan" | "pinch", ... }
@@ -1837,7 +1838,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const editedName = () =>
     polyEdit.type === "exclusion" ? exclusionName(polyEdit.slot) : polyEdit.name.trim() || `Zone ${polyEdit.slot}`;
-  const polySnapshot = () => JSON.stringify([polyEdit.name, polyEdit.type, polyEdit.hold, polyEdit.points]);
+  const polySnapshot = () => JSON.stringify([polyEdit.name, polyEdit.type, polyEdit.points]);
   const polyDirty = () => polyEdit !== null && polySnapshot() !== polyEdit.original;
   const polyModalOpen = () => [...document.querySelectorAll(".modal-overlay")].some((m) => m.style.display !== "none");
 
@@ -1883,7 +1884,7 @@ document.addEventListener("DOMContentLoaded", () => {
       polyEdit = null;
       calibration = null;
       polygonZones = [];
-      radarZones = mapEntity = null;
+      radarZones = mapEntity = settings = null;
       renderPolygonPanel();
     }
     try {
@@ -1893,11 +1894,12 @@ document.addEventListener("DOMContentLoaded", () => {
       // Kept apart: it changes every time, and the list is only rebuilt when the zones do
       clearTimes = new Map(data.zones.filter((z) => z.clears_in != null).map((z) => [z.slot, Date.now() + z.clears_in * 1000]));
       data.zones.forEach((z) => delete z.clears_in);
-      const shown = () => JSON.stringify([polygonZones, radarZones, mapEntity]);
+      const shown = () => JSON.stringify([polygonZones, radarZones, mapEntity, settings]);
       const before = shown();
       polygonZones = data.zones;
       radarZones = data.radar_zones || null;
       mapEntity = data.map_entity || null;
+      settings = data.settings || null;
       const changed = shown() !== before;
       const firstLoad = !polyLoaded;
       polyLoaded = true;
@@ -1924,7 +1926,6 @@ document.addEventListener("DOMContentLoaded", () => {
       // Only used if the zone is given another type
       name: EXCLUSION_NAME.test(zone.name) ? `Zone ${slot}` : zone.name,
       type: zone.points.length ? zone.type || "zone" : "zone",
-      hold: zone.hold || 30,
       points: copyPoints(zone.points),
       isDoor: Boolean(doorParent(zone.door)),
       door: doorParent(zone.door) ? { ...zone.door } : null,
@@ -2247,11 +2248,11 @@ document.addEventListener("DOMContentLoaded", () => {
         .filter((d) => JSON.stringify([d.points, d.door]) !== JSON.stringify([polyZone(d.slot).points, polyZone(d.slot).door]));
       await command("save", {
         device_id: polyDevice,
-        zone: { slot, name, type: polyEdit.type, hold: polyEdit.hold, points, door },
+        zone: { slot, name, type: polyEdit.type, points, door },
         doors,
       });
       doors.forEach((d) => Object.assign(polyZone(d.slot), d));
-      Object.assign(polyZone(slot), { name, points, door, type: polyEdit.type, hold: polyEdit.hold });
+      Object.assign(polyZone(slot), { name, points, door, type: polyEdit.type });
       polySaving = false;
       endPolygonEdit();
       await loadPolygonZones();
@@ -2302,6 +2303,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderPolygonPanel() {
     const list = document.getElementById("polygon-zone-list");
     document.querySelector(".zone-panel-head").hidden = calibration !== null;
+    renderUsage();
     renderRadarZones();
     document.getElementById("card-button").hidden = !mapEntity || polyEdit !== null || calibration !== null;
     const calibrate = document.getElementById("calibrate-button");
@@ -2336,6 +2338,84 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     renderToolbar();
     updateZoneOccupancy();
+  }
+
+  // ---------- What people do here ----------
+  const USAGES = {
+    walk_through: { label: "Walk through", examples: "Hallway, stairs, entrance" },
+    move_around: { label: "Move around", examples: "Kitchen, bathroom, laundry" },
+    sit_or_sleep: { label: "Sit or sleep", examples: "Living room, bedroom, office" },
+  };
+  const TIMES = ["off_delay", "hold", "hold_without_doors"];
+  const duration = (s) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+  let usageBusy = false;
+
+  function renderUsage() {
+    const box = document.getElementById("usage");
+    box.hidden = !settings || polyEdit !== null || calibration !== null;
+    if (box.hidden) return;
+    const { usage } = settings;
+    document.getElementById("usage-title").textContent = "People here mostly…";
+    const choices = document.getElementById("usage-choices");
+    if (!choices.children.length)
+      Object.entries(USAGES).forEach(([id, { label, examples }]) => {
+        const b = polyButton(label, () => id !== settings.usage && changeSettings({ usage: id }));
+        b.dataset.usage = id;
+        const example = document.createElement("small");
+        example.textContent = examples;
+        b.append(example);
+        choices.append(b);
+      });
+    choices.classList.toggle("ask", !usage);
+    choices.querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-pressed", b.dataset.usage === usage);
+      b.disabled = usageBusy;
+    });
+    const hasDoors = polygonZones.some((z) => z.type === "entry" && z.points.length >= 3);
+    document.getElementById("usage-help").textContent = !usage
+      ? "Sets how long zones stay occupied, and the Timeout of the sensor's own Presence entity."
+      : `${USAGES[usage].examples}.` + (usage !== "walk_through" && !hasDoors ? " Add the doors, so it can clear soon after someone leaves." : "");
+    document.getElementById("usage-times").hidden = !usage;
+    // Only one of the two waiting times is in use, depending on the doors
+    const wait = hasDoors ? "hold" : "hold_without_doors";
+    const still = Math.max(settings[wait], settings.off_delay);
+    document.querySelector("#usage-times summary").textContent = hasDoors
+      ? `Clears after ${duration(settings.off_delay)}, or ${duration(still)} if someone sits still`
+      : `Clears ${duration(still)} after nobody is visible`;
+    TIMES.forEach((key) => {
+      const input = document.getElementById(`time-${key}`);
+      input.parentElement.hidden = key !== "off_delay" && key !== wait;
+      input.disabled = usageBusy;
+      if (document.activeElement !== input) input.value = settings[key];
+    });
+  }
+
+  async function changeSettings(change) {
+    const deviceId = polyDevice;
+    usageBusy = true;
+    renderUsage();
+    try {
+      await command("settings", { device_id: deviceId, ...change });
+      showToast(change.usage ? `Times set for: ${USAGES[change.usage].label.toLowerCase()}` : "Time saved", "success");
+    } catch (error) {
+      showToast(`Could not save: ${errorText(error)}`, "error");
+    }
+    usageBusy = false;
+    renderUsage();
+    await loadPolygonZones();
+  }
+
+  function setupUsage() {
+    TIMES.forEach((key) => {
+      const input = document.getElementById(`time-${key}`);
+      input.addEventListener("change", () => {
+        const value = Math.round(Number(input.value));
+        const valid = input.value !== "" && value >= 0 && value <= 3600;
+        if (!valid) showToast("Enter 0 to 3600 seconds", "error");
+        if (valid && value !== settings[key]) changeSettings({ [key]: value });
+        else input.value = settings[key];
+      });
+    });
   }
 
   // ---------- Zones in the sensor itself ----------
@@ -2557,28 +2637,15 @@ document.addEventListener("DOMContentLoaded", () => {
     help.textContent = ZONE_TYPES[polyEdit.type].help;
     if (!polyEdit.isDoor) box.append(choices);
     box.append(help);
-    if (polyEdit.type === "entry") {
-      const label = document.createElement("label");
-      label.className = "zone-hold";
-      label.append("Clear anyway after (seconds)");
-      const input = document.createElement("input");
-      input.type = "number";
-      input.id = "polygon-hold";
-      input.min = 10;
-      input.max = 3600;
-      input.value = polyEdit.hold;
-      input.disabled = polySaving;
-      input.addEventListener("change", () => {
-        polyEdit.hold = Math.max(10, Math.min(3600, Math.round(Number(input.value)) || 30));
-        input.value = polyEdit.hold;
-      });
-      label.appendChild(input);
-      box.appendChild(label);
-      if (!polyEdit.isDoor && polyEdit.mode === "edit" && polygonZones.some((z) => z.slot !== polyEdit.slot && isDetection(z)))
-        box.appendChild(
-          polyButton("Attach to wall", attachToWall, { disabled: polySaving, title: "Turn it into a door on the closest wall" })
-        );
-    }
+    if (
+      polyEdit.type === "entry" &&
+      !polyEdit.isDoor &&
+      polyEdit.mode === "edit" &&
+      polygonZones.some((z) => z.slot !== polyEdit.slot && isDetection(z))
+    )
+      box.appendChild(
+        polyButton("Attach to wall", attachToWall, { disabled: polySaving, title: "Turn it into a door on the closest wall" })
+      );
     return box;
   }
 
@@ -3245,6 +3312,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("polygon-add").addEventListener("click", addPolygonZone);
     document.getElementById("door-add").addEventListener("click", addDoor);
     document.getElementById("calibrate-button").addEventListener("click", startCalibration);
+    setupUsage();
     document.getElementById("radar-zones-copy").addEventListener("click", () => finishRadarZones(true));
     document.getElementById("radar-zones-skip").addEventListener("click", () => finishRadarZones(false));
     setupCardModal();

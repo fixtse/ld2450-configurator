@@ -58,6 +58,17 @@
                 <button id="polygon-add" class="zone-btn primary" disabled>Add zone</button>
               </div>
             </div>
+            <section id="usage" aria-labelledby="usage-title" hidden>
+              <h3 id="usage-title"></h3>
+              <div id="usage-choices" class="zone-type-choices" role="group" aria-labelledby="usage-title"></div>
+              <p id="usage-help"></p>
+              <details id="usage-times">
+                <summary></summary>
+                <label class="zone-hold">After someone leaves (s)<input type="number" id="time-off_delay" min="0" max="3600" /></label>
+                <label class="zone-hold">Someone sitting still (s)<input type="number" id="time-hold" min="0" max="3600" /></label>
+                <label class="zone-hold">Nobody visible (s)<input type="number" id="time-hold_without_doors" min="0" max="3600" /></label>
+              </details>
+            </section>
             <section id="radar-zones" aria-labelledby="radar-zones-title" hidden>
               <h3 id="radar-zones-title"></h3>
               <p>Shown dashed on the map. Copied here, each gets an occupancy sensor and can have any shape. The sensor's own zone entities, and automations that use them, keep working.</p>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from functools import wraps
 from typing import Any
 
@@ -12,9 +13,11 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import CONF_DEVICE_ID, DOMAIN
+from .const import CONF_DEVICE_ID, CONF_USAGE, DOMAIN
 from .runtime import SensorRuntime
-from .zones import MAX_SLOTS, InvalidZone
+from .zones import MAX_SLOTS, MAX_TIME, USAGES, InvalidZone
+
+TIME = vol.All(int, vol.Range(min=0, max=MAX_TIME))
 
 type Handler = Callable[[HomeAssistant, SensorRuntime, dict[str, Any]], Awaitable[Any]]
 
@@ -22,7 +25,7 @@ type Handler = Callable[[HomeAssistant, SensorRuntime, dict[str, Any]], Awaitabl
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_devices, ws_zones, ws_save, ws_move, ws_delete, ws_radar_zones):
+    for command in (ws_devices, ws_zones, ws_save, ws_move, ws_delete, ws_radar_zones, ws_settings):
         websocket_api.async_register_command(hass, command)
 
 
@@ -99,6 +102,7 @@ async def ws_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, A
     radar = runtime.radar_zones()
     return {
         "zones": zones,
+        "settings": {"usage": runtime.entry.options.get(CONF_USAGE), **asdict(runtime.engine.timing)},
         "map_entity": registry.async_get_entity_id("binary_sensor", DOMAIN, f"{runtime.entry.entry_id}_any"),
         # Zones in the sensor itself that can be taken over
         "radar_zones": radar
@@ -134,3 +138,18 @@ async def ws_delete(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, 
 async def ws_radar_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, Any]) -> None:
     """Take over the zones in the sensor itself, or stop offering it."""
     await runtime.async_finish_radar_zones(msg["take_over"])
+
+
+@_command(
+    "settings",
+    {
+        vol.Optional("usage"): vol.In(USAGES),
+        vol.Optional("off_delay"): TIME,
+        vol.Optional("hold"): TIME,
+        vol.Optional("hold_without_doors"): TIME,
+    },
+)
+async def ws_settings(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, Any]) -> None:
+    """Set how the place is used, or change its times."""
+    times = {k: msg[k] for k in ("off_delay", "hold", "hold_without_doors") if k in msg}
+    await runtime.async_change_settings(msg.get("usage"), times)

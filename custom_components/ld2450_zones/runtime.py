@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import asdict, dataclass, fields, replace
+import logging
 from math import isfinite
 import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_ON, UnitOfLength
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_ON, STATE_UNAVAILABLE, UnitOfLength, UnitOfTime
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util import slugify
 from homeassistant.util.unit_conversion import DistanceConverter
 
-from .const import CONF_DEVICE_ID, CONF_OFF_DELAY, DEFAULT_OFF_DELAY, DOMAIN
-from .zones import InvalidZone, OccupancyEngine, Point, Zone, check_door, check_points, import_rectangles
+from .const import CONF_DEVICE_ID, CONF_USAGE, DOMAIN
+from .zones import (
+    NO_USAGE,
+    USAGES,
+    InvalidZone,
+    OccupancyEngine,
+    Point,
+    Timing,
+    Zone,
+    check_door,
+    check_points,
+    import_rectangles,
+)
+
+_LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 # X and Y arrive as separate changes; wait for both
@@ -35,6 +50,40 @@ type Ld2450ConfigEntry = ConfigEntry[SensorRuntime]
 def zone_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Return the storage for the zones of one sensor."""
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
+
+
+def timing_of(options: Mapping[str, Any]) -> Timing:
+    """Return the times of a sensor: those set by hand, otherwise those of its usage."""
+    timing = USAGES.get(options.get(CONF_USAGE, ""), NO_USAGE)
+    return replace(timing, **{f.name: options[f.name] for f in fields(Timing) if f.name in options})
+
+
+def options_for(usage: str) -> dict[str, Any]:
+    """Return the options of a sensor that has just been given this usage."""
+    return {CONF_USAGE: usage, **asdict(USAGES[usage])}
+
+
+async def async_set_sensor_timeout(hass: HomeAssistant, device_id: str, usage: str) -> None:
+    """Give the sensor's own Presence entity the time that suits the usage. It knows no doors."""
+    entity_id = next(
+        (
+            e.entity_id
+            for e in er.async_entries_for_device(er.async_get(hass), device_id)
+            if e.domain == "number" and slugify(e.original_name or "") in ("timeout", "presence_timeout")
+        ),
+        None,
+    )
+    if entity_id is None or (state := hass.states.get(entity_id)) is None or state.state == STATE_UNAVAILABLE:
+        return
+    if state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, UnitOfTime.SECONDS) != UnitOfTime.SECONDS:
+        return
+    value = min(USAGES[usage].hold_without_doors, state.attributes.get("max", 0))
+    try:
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": entity_id, "value": value}, blocking=True
+        )
+    except HomeAssistantError as err:
+        _LOGGER.warning("Could not set %s to %s seconds: %s", entity_id, value, err)
 
 
 def find_target_entities(registry: er.EntityRegistry, device_id: str) -> dict[tuple[int, str], str]:
@@ -138,7 +187,7 @@ class SensorRuntime:
         self.zones = {z.slot: z for z in zones}
         # Taken over or declined, so not offered again
         self.radar_zones_done = radar_zones_done
-        self.engine = OccupancyEngine(zones, entry.options.get(CONF_OFF_DELAY, DEFAULT_OFF_DELAY))
+        self.engine = OccupancyEngine(zones, timing_of(entry.options))
         self._store = zone_store(hass, entry.entry_id)
         self._targets: dict[tuple[int, str], str] = {}
         self._listeners: list[Callable[[], None]] = []
@@ -231,6 +280,21 @@ class SensorRuntime:
         listeners.append(listener)
         return lambda: listeners.remove(listener)
 
+    # ---------- Settings ----------
+    @callback
+    def async_options_updated(self) -> None:
+        """Use changed times at once, without the entities becoming unavailable."""
+        self.engine.timing = timing_of(self.entry.options)
+        self._evaluate()
+
+    async def async_change_settings(self, usage: str | None, times: dict[str, int]) -> None:
+        """Set the usage, which sets all times, or change single times."""
+        options = options_for(usage) if usage else {**self.entry.options}
+        self.hass.config_entries.async_update_entry(self.entry, options={**options, **times})
+        self.async_options_updated()
+        if usage:
+            await async_set_sensor_timeout(self.hass, self.device_id, usage)
+
     # ---------- Changing zones ----------
     async def async_save_zone(self, data: dict[str, Any], doors: Iterable[dict[str, Any]] = ()) -> Zone:
         """Create or replace a zone, moving the doors on its walls along with it."""
@@ -258,7 +322,7 @@ class SensorRuntime:
             if move.get("door") and zone.type == "entry":
                 door = check_door(move["door"], zone.slot)
             zones[zone.slot] = Zone(
-                zone.slot, zone.name, check_points(move.get("points")), zone.type, zone.hold, door, zone.uid
+                zone.slot, zone.name, check_points(move.get("points")), zone.type, door, zone.uid
             )
 
     async def async_delete_zones(self, slots: Iterable[int]) -> None:

@@ -5,7 +5,11 @@
         "title": "Choose a sensor",
         "description": "Its zones are then drawn in **LD2450 Zones** in the sidebar.",
         "data": {
-          "device_id": "Sensor"
+          "device_id": "Sensor",
+          "usage": "People here mostly…"
+        },
+        "data_description": {
+          "usage": "Sets how long areas stay occupied. You can change it later."
         }
       },
       "zones": {
@@ -24,12 +28,23 @@
   "options": {
     "step": {
       "init": {
-        "title": "Occupancy",
+        "title": "What do people do here?",
+        "description": "Changing it sets new times, which you can adjust in the next step. It also sets the Timeout of the sensor's own Presence entity.",
         "data": {
-          "off_delay": "Off delay"
+          "usage": "People here mostly…"
+        }
+      },
+      "times": {
+        "title": "Times",
+        "data": {
+          "off_delay": "After someone leaves",
+          "hold": "Someone sitting still, with doors drawn",
+          "hold_without_doors": "Nobody visible, without doors"
         },
         "data_description": {
-          "off_delay": "How long an area stays occupied after the last person has left it."
+          "off_delay": "How long an area stays occupied after someone left through a door or went to another area.",
+          "hold": "The radar loses people who do not move. If the sensor has doors and someone disappears away from them, their area stays occupied this long.",
+          "hold_without_doors": "Without doors nobody can tell whether someone left or sits still. Their area stays occupied this long."
         }
       }
     }
@@ -57,6 +72,15 @@
   "exceptions": {
     "device_missing": {
       "message": "The sensor's device no longer exists in Home Assistant."
+    }
+  },
+  "selector": {
+    "usage": {
+      "options": {
+        "walk_through": "Walk through: hallway, stairs, entrance",
+        "move_around": "Move around: kitchen, bathroom, laundry",
+        "sit_or_sleep": "Sit or sleep: living room, bedroom, office"
+      }
     }
   }
 }
