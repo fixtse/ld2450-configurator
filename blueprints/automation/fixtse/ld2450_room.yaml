@@ -1,0 +1,419 @@
+blueprint:
+  name: LD2450 room - lights, fans and alerts by presence
+  description: >
+    Uses what a presence sensor with LD2450 radar measures: who is where, light,
+    temperature and humidity. Made for the fixtse Ultimate Sensor and mmWave Sensor
+    with the [LD2450 Zones](https://github.com/fixtse/ld2450-configurator) integration.
+
+
+    Only the first choice is needed. Every section below it is optional and does
+    nothing until you fill it in. How long a zone stays occupied is set in LD2450 Zones,
+    not here.
+  domain: automation
+  author: fixtse
+  source_url: https://raw.githubusercontent.com/fixtse/ld2450-configurator/main/blueprints/automation/fixtse/ld2450_room.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    occupancy:
+      name: Presence
+      description: >
+        One zone (“Kitchen occupancy”), all of them together (“Any zone occupancy”), or
+        the sensor's own “Presence”.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: occupancy
+
+    lights_section:
+      name: Lights
+      icon: mdi:lightbulb
+      description: >
+        On when someone comes in and it is dark, off with a slow fade when the zone clears.
+        Moving during the fade turns them back on. Lights you switch off by hand stay off
+        until the next visit.
+      input:
+        lights:
+          name: Lights
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: light
+        illuminance:
+          name: Light sensor
+          description: The sensor's “Illuminance”. Without it, the lights come on at any time of day.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: illuminance
+        dark:
+          name: Dark below
+          description: Only checked while the lights are off, because they raise the reading.
+          default: 50
+          selector:
+            number:
+              min: 1
+              max: 1000
+              unit_of_measurement: lx
+              mode: box
+        fade:
+          name: Fade when turning off
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 30
+              unit_of_measurement: s
+        day_brightness:
+          name: Brightness by day
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+        day_color:
+          name: White by day
+          description: Ignored by lights that cannot change it.
+          default: 4000
+          selector:
+            color_temp:
+              unit: kelvin
+              min: 2000
+              max: 6500
+        night_brightness:
+          name: Brightness at night
+          default: 30
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+        night_color:
+          name: White at night
+          default: 2200
+          selector:
+            color_temp:
+              unit: kelvin
+              min: 2000
+              max: 6500
+        night_start:
+          name: Night starts
+          default: "22:00:00"
+          selector:
+            time:
+        night_end:
+          name: Night ends
+          default: "07:00:00"
+          selector:
+            time:
+
+    doors_section:
+      name: Doors that turn on the lights
+      icon: mdi:door-open
+      collapsed: true
+      description: The lights are then already on when someone walks in. Needs the lights above.
+      input:
+        doors:
+          name: Door sensors
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+                  device_class: [door, opening, garage_door, window]
+        door_wait:
+          name: Turn off if nobody comes in within
+          default: 30
+          selector:
+            number:
+              min: 5
+              max: 300
+              unit_of_measurement: s
+
+    cooling_section:
+      name: Fan when someone is there and it is warm
+      icon: mdi:fan
+      collapsed: true
+      description: Turns off when it has cooled down or the zone clears.
+      input:
+        cooling_fans:
+          name: Fans
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [fan, switch]
+        temperature:
+          name: Temperature sensor
+          description: The sensor's “AHT20 temp”.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: temperature
+        warm:
+          name: On above
+          default: 26
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 0.5
+              unit_of_measurement: "°"
+              mode: box
+        cool:
+          name: Off below
+          default: 25
+          selector:
+            number:
+              min: 0
+              max: 120
+              step: 0.5
+              unit_of_measurement: "°"
+              mode: box
+
+    humidity_section:
+      name: Extractor when it is humid
+      icon: mdi:water-percent
+      collapsed: true
+      description: For bathrooms, kitchens and laundries, with or without someone there. Use another fan than in the section above.
+      input:
+        extractors:
+          name: Extractor fans
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: [fan, switch]
+        humidity:
+          name: Humidity sensor
+          description: The sensor's “AHT20 humidity”.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: humidity
+        humid:
+          name: On above
+          default: 70
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+        dry:
+          name: Off below
+          default: 60
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+
+    alert_section:
+      name: Alert when nobody is home
+      icon: mdi:shield-home
+      collapsed: true
+      description: Runs your actions when someone is detected while everyone chosen here is away. Pets count too.
+      input:
+        people:
+          name: People
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: person
+        alert_wait:
+          name: Someone must be there for
+          description: Gives your phone time to report that you are home.
+          default:
+            seconds: 30
+          selector:
+            duration:
+        alert_actions:
+          name: Actions
+          description: >
+            For example a notification to your phone. `{{ place }}` is the name of the
+            presence sensor.
+          default: []
+          selector:
+            action:
+
+mode: queued
+max: 20
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input occupancy
+    to: "on"
+    id: occupied
+  - trigger: state
+    entity_id: !input occupancy
+    to: "off"
+    id: clear
+  - trigger: state
+    entity_id: !input doors
+    from: "off"
+    to: "on"
+    id: door
+  - trigger: state
+    entity_id: !input illuminance
+    id: light_level
+  # Catches up after a restart or a light that did not respond
+  - trigger: time_pattern
+    minutes: /5
+    id: catch_up
+  - trigger: numeric_state
+    entity_id: !input temperature
+    above: !input warm
+    id: warm
+  - trigger: numeric_state
+    entity_id: !input temperature
+    below: !input cool
+    id: cool
+  - trigger: numeric_state
+    entity_id: !input humidity
+    above: !input humid
+    id: humid
+  - trigger: numeric_state
+    entity_id: !input humidity
+    below: !input dry
+    id: dry
+  - trigger: state
+    entity_id: !input occupancy
+    to: "on"
+    for: !input alert_wait
+    id: alert
+
+variables:
+  occupancy: !input occupancy
+  lights: !input lights
+  illuminance: !input illuminance
+  dark: !input dark
+  fade: !input fade
+  day_brightness: !input day_brightness
+  day_color: !input day_color
+  night_brightness: !input night_brightness
+  night_color: !input night_color
+  night_start: !input night_start
+  night_end: !input night_end
+  cooling_fans: !input cooling_fans
+  temperature: !input temperature
+  warm: !input warm
+  extractors: !input extractors
+  people: !input people
+  cause: "{{ trigger.id | default('') }}"
+  place: "{{ state_attr(occupancy, 'friendly_name') or occupancy }}"
+
+actions:
+  # ---------- Fans ----------
+  - choose:
+      - conditions: "{{ extractors | count > 0 and cause in ['humid', 'dry'] }}"
+        sequence:
+          - action: "homeassistant.turn_{{ 'on' if cause == 'humid' else 'off' }}"
+            target:
+              entity_id: "{{ extractors }}"
+      - conditions: >
+          {{ cooling_fans | count > 0 and temperature is string and cause in ['occupied', 'warm']
+             and is_state(occupancy, 'on') and states(temperature) | float(-99) > warm }}
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: "{{ cooling_fans }}"
+      - conditions: >
+          {{ cooling_fans | count > 0 and temperature is string
+             and (cause == 'cool' or (cause == 'clear' and is_state(occupancy, 'off')))
+             and cooling_fans | select('is_state', 'on') | list | count > 0 }}
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ cooling_fans }}"
+
+  # ---------- Alert ----------
+  - if: >
+      {{ cause == 'alert' and people | count > 0
+         and people | select('is_state', 'home') | list | count == 0 }}
+    then: !input alert_actions
+
+  # ---------- Lights ----------
+  - condition: template
+    value_template: >
+      {{ lights | count > 0 and cause in ['occupied', 'clear', 'door', 'light_level', 'catch_up'] }}
+  - variables:
+      night: >
+        {% set t = now().strftime('%H:%M:%S') %}
+        {{ night_start <= t < night_end if night_start <= night_end
+           else t >= night_start or t < night_end }}
+  - variables:
+      brightness: "{{ night_brightness if night else day_brightness }}"
+      color: "{{ night_color if night else day_color }}"
+      # Switched by hand after someone came in: leave them alone
+      by_hand: >
+        {{ (expand(lights) | map(attribute='last_changed') | list + [as_datetime(0)]) | max
+           > states[occupancy].last_changed }}
+  - if: >
+      {{ lights | select('is_state', 'on') | list | count == 0
+         and (is_state(occupancy, 'on') or cause == 'door')
+         and (cause in ['occupied', 'door'] or not by_hand)
+         and (illuminance is not string or states(illuminance) | float(0) < dark) }}
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: "{{ lights }}"
+        data:
+          brightness_pct: "{{ brightness }}"
+          color_temp_kelvin: "{{ color }}"
+  - if: >
+      {{ cause == 'door' and is_state(occupancy, 'off') }}
+    then:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: !input occupancy
+            to: "on"
+        timeout:
+          seconds: !input door_wait
+  - condition: template
+    value_template: >
+      {% set changed = (expand(lights) | map(attribute='last_changed') | list + [as_datetime(0)]) | max %}
+      {{ is_state(occupancy, 'off')
+         and lights | select('is_state', 'on') | list | count > 0
+         and (cause == 'clear'
+              or (cause == 'door' and changed >= trigger.to_state.last_changed)
+              or (cause == 'catch_up' and changed < states[occupancy].last_changed)) }}
+  - action: light.turn_off
+    target:
+      entity_id: "{{ lights }}"
+    data:
+      transition: "{{ fade }}"
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: !input occupancy
+        to: "on"
+      - trigger: state
+        entity_id: !input doors
+        from: "off"
+        to: "on"
+    timeout:
+      seconds: "{{ fade + 1 }}"
+  - condition: template
+    value_template: "{{ wait.trigger is not none }}"
+  # The lamp is still bright from before, so the light sensor does not count here
+  - action: light.turn_on
+    target:
+      entity_id: "{{ lights }}"
+    data:
+      brightness_pct: "{{ brightness }}"
+      color_temp_kelvin: "{{ color }}"

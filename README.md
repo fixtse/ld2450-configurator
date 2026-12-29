@@ -66,6 +66,18 @@ exclusions: true   # optional: show exclusion zones
 
 If the card is not found right after an update, reload the browser page.
 
+## Blueprint
+
+[![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Ffixtse%2Fld2450-configurator%2Fmain%2Fblueprints%2Fautomation%2Ffixtse%2Fld2450_room.yaml)
+
+One automation for a room, from everything the sensor measures. Choose the presence sensor (one area, or all of them) and fill in the parts you want:
+
+- **Lights**: on when someone comes in and it is dark, with other brightness and white at night. They fade out when the area clears, and moving during the fade turns them back on. Lights switched off by hand stay off until the next visit.
+- **Doors**: turn the lights on when a door opens, and off again if nobody comes in.
+- **Fan**: when someone is there and it is warm.
+- **Extractor**: when it is humid.
+- **Alert**: your own actions when someone is detected while nobody is home.
+
 ## Zones already set in the sensor
 
 The firmware has up to three rectangular zones of its own (`Zone-1 X1` … `Zone-3 Y2`). When you add a sensor that uses them, the integration offers to copy them, and the LD2450 Zones page offers it for sensors added before. Each becomes a zone here with the same shape and an occupancy sensor, and keeps the name if you renamed its Presence entity. With **Zone Type** set to *Filter* they become exclusion zones.
