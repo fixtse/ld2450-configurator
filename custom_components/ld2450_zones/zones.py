@@ -1,0 +1,236 @@
+"""Zones and the occupancy calculation. No Home Assistant code in here.
+
+Coordinates are in mm, in the radar's coordinate system. Zone types:
+- "zone": an area that reports whether somebody is inside
+- "exclusion": targets inside are ignored by everything else
+- "entry": where people come in and leave. Once there is one, somebody who
+  disappears anywhere else is taken to be sitting still, and keeps their area
+  occupied for at most the zone's hold time.
+An entry zone can be a door on a wall of an area: {zone, edge, at, width} =
+slot of the area, side, distance in mm of the door's centre from the side's
+first corner, and width. The page derives the points from it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+from uuid import uuid4
+
+TYPE_AREA = "zone"
+TYPE_EXCLUSION = "exclusion"
+TYPE_ENTRY = "entry"
+ZONE_TYPES = (TYPE_AREA, TYPE_EXCLUSION, TYPE_ENTRY)
+
+MAX_SLOTS = 100
+MAX_POINTS = 16
+MAX_COORDINATE = 10000
+MAX_NAME = 60
+DEFAULT_HOLD = 300
+
+type Point = tuple[float, float]
+
+
+class InvalidZone(ValueError):
+    """The zone data cannot be used."""
+
+
+@dataclass
+class Zone:
+    """One zone of a sensor."""
+
+    slot: int
+    name: str
+    points: list[list[int]]
+    type: str = TYPE_AREA
+    hold: int = DEFAULT_HOLD
+    door: dict[str, int] | None = None
+    # Identifies the zone's entity. Slots are reused, this is not.
+    uid: str = field(default_factory=lambda: uuid4().hex)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Zone:
+        """Build a zone from untrusted data."""
+        slot = check_slot(data.get("slot"))
+        zone_type = data.get("type") or TYPE_AREA
+        if zone_type not in ZONE_TYPES:
+            raise InvalidZone("Unknown zone type")
+        name = str(data.get("name") or "").strip()[:MAX_NAME] or f"Zone {slot}"
+        zone = cls(
+            slot=slot,
+            name=name,
+            points=check_points(data.get("points")),
+            type=zone_type,
+            hold=max(60, min(_integer(data.get("hold") or DEFAULT_HOLD), 3600)),
+            door=check_door(data.get("door"), slot) if zone_type == TYPE_ENTRY else None,
+        )
+        if data.get("uid"):
+            zone.uid = str(data["uid"])
+        return zone
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the zone as stored."""
+        return asdict(self)
+
+    def contains(self, point: Point) -> bool:
+        """Is the point inside the zone?"""
+        x, y = point
+        inside = False
+        xj, yj = self.points[-1]
+        for xi, yi in self.points:
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                inside = not inside
+            xj, yj = xi, yi
+        return inside
+
+    @property
+    def size(self) -> float:
+        """Area of the shape."""
+        total = 0
+        xj, yj = self.points[-1]
+        for xi, yi in self.points:
+            total += xj * yi - xi * yj
+            xj, yj = xi, yi
+        return abs(total) / 2
+
+
+def _integer(value: Any) -> int:
+    try:
+        return round(float(value))
+    except (TypeError, ValueError, OverflowError) as err:
+        raise InvalidZone(f"Not a number: {value!r}") from err
+
+
+def check_slot(value: Any) -> int:
+    """Return a valid slot number."""
+    slot = _integer(value)
+    if not 1 <= slot <= MAX_SLOTS:
+        raise InvalidZone(f"Zone numbers go from 1 to {MAX_SLOTS}")
+    return slot
+
+
+def check_points(points: Any) -> list[list[int]]:
+    """Return the corners of a shape as whole mm."""
+    if not isinstance(points, (list, tuple)) or not 3 <= len(points) <= MAX_POINTS:
+        raise InvalidZone(f"A zone needs 3 to {MAX_POINTS} corners")
+    result = []
+    for point in points:
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise InvalidZone("Corners must be x, y pairs")
+        corner = [_integer(v) for v in point]
+        if any(abs(v) > MAX_COORDINATE for v in corner):
+            raise InvalidZone("Corner out of range")
+        result.append(corner)
+    return result
+
+
+def check_door(door: Any, slot: int) -> dict[str, int] | None:
+    """Return a door's place on a wall."""
+    if not door:
+        return None
+    if not isinstance(door, dict):
+        raise InvalidZone("Invalid door")
+    result = {key: _integer(door.get(key)) for key in ("zone", "edge", "at", "width")}
+    if (
+        not 1 <= result["zone"] <= MAX_SLOTS
+        or result["zone"] == slot
+        or not 0 <= result["edge"] < MAX_POINTS
+        or not 0 <= result["at"] <= 30000
+        or not 0 < result["width"] <= 5000
+    ):
+        raise InvalidZone("Invalid door")
+    return result
+
+
+@dataclass
+class LastSeen:
+    """Where the last person was seen."""
+
+    name: str | None = None
+    present: bool = False
+    # Door the last person left through; None while present or if they
+    # disappeared elsewhere
+    left_by: str | None = None
+
+
+class OccupancyEngine:
+    """Works out which areas are occupied from the target positions."""
+
+    def __init__(self, zones: list[Zone], off_delay: float) -> None:
+        """Start with nobody seen."""
+        self.off_delay = off_delay
+        self.occupied: set[str] = set()  # uids of areas
+        self.last_seen = LastSeen()
+        self.next_check: float | None = None  # when time alone changes the result
+        self._last_areas: set[str] = set()  # areas of the last people seen, away from doors
+        self._last_points: list[Point] = []
+        self._gone_at: float | None = None
+        self._off_at: dict[str, float] = {}
+        self.set_zones(zones)
+
+    def set_zones(self, zones: list[Zone]) -> None:
+        """Use other zones. Call update() afterwards."""
+        self.areas = sorted((z for z in zones if z.type == TYPE_AREA), key=lambda z: z.size)
+        self.entries = sorted((z for z in zones if z.type == TYPE_ENTRY), key=lambda z: z.size)
+        self.exclusions = [z for z in zones if z.type == TYPE_EXCLUSION]
+        uids = {z.uid for z in self.areas}
+        self.occupied &= uids
+        self._last_areas &= uids
+        self._off_at = {uid: at for uid, at in self._off_at.items() if uid in uids}
+
+    def update(self, targets: list[Point | None], now: float) -> None:
+        """Work out the occupancy from the current targets (None = no target)."""
+        visible = [
+            t
+            for t in targets
+            # Older firmware reports an absent target as 0, 0
+            if t is not None and t != (0, 0) and not any(z.contains(t) for z in self.exclusions)
+        ]
+        inside = {z.uid for z in self.areas if any(z.contains(t) for t in visible)}
+
+        if visible:
+            # The axes of a target are reported one after the other: with a single
+            # 0 it may be on its way to 0, 0, and not really be there.
+            if not any(0 in t for t in visible):
+                self._see(visible)
+            self._gone_at = None
+        elif self._gone_at is None:
+            self._gone_at = now
+            self._lose()
+
+        held: set[str] = set()
+        checks = []
+        if self.entries and self._gone_at is not None:
+            until = self._gone_at + max(z.hold for z in self.entries)
+            if now < until:
+                held = self._last_areas
+                if held:
+                    checks.append(until)
+
+        active = inside | held
+        for uid in active:
+            self._off_at.pop(uid, None)
+        for uid in self.occupied - active:
+            self._off_at.setdefault(uid, now + self.off_delay)
+        expired = {uid for uid, at in self._off_at.items() if at <= now}
+        for uid in expired:
+            del self._off_at[uid]
+        self.occupied = active | (self.occupied - expired)
+        checks.extend(self._off_at.values())
+        self.next_check = min(checks, default=None)
+
+    def _see(self, visible: list[Point]) -> None:
+        away = [t for t in visible if not any(z.contains(t) for z in self.entries)]
+        self._last_areas = {z.uid for z in self.areas if any(z.contains(t) for t in away)}
+        self._last_points = visible
+        name = next(
+            (z.name for zones in (self.areas, self.entries) for t in visible for z in zones if z.contains(t)),
+            self.last_seen.name,
+        )
+        self.last_seen = LastSeen(name, present=True)
+
+    def _lose(self) -> None:
+        door = None
+        if not self._last_areas:
+            door = next((z.name for t in self._last_points for z in self.entries if z.contains(t)), None)
+        self.last_seen = LastSeen(door or self.last_seen.name, present=False, left_by=door)

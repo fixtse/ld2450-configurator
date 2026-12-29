@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a sensor",
+        "description": "Its zones are then drawn in **LD2450 Zones** in the sidebar.",
+        "data": { "device_id": "Sensor" }
+      }
+    },
+    "abort": {
+      "already_configured": "All your LD2450 sensors are already set up.",
+      "no_sensors": "No LD2450 sensor was found. It needs Target 1 X and Y entities; add it to Home Assistant first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Occupancy",
+        "data": { "off_delay": "Off delay" },
+        "data_description": { "off_delay": "How long an area stays occupied after the last person has left it." }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": { "any": { "name": "Any zone occupancy" } },
+    "sensor": {
+      "last_seen": {
+        "name": "Last seen in",
+        "state_attributes": {
+          "present": { "name": "Still there" },
+          "left_by": { "name": "Left by" }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "device_missing": { "message": "The sensor's device no longer exists in Home Assistant." }
+  }
+}

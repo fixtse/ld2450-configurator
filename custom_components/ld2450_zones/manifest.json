@@ -1,0 +1,14 @@
+{
+  "domain": "ld2450_zones",
+  "name": "LD2450 Zones",
+  "after_dependencies": ["esphome"],
+  "codeowners": ["@fixtse"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/fixtse/ld2450-configurator",
+  "integration_type": "device",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/fixtse/ld2450-configurator/issues",
+  "requirements": [],
+  "version": "2.1.0"
+}

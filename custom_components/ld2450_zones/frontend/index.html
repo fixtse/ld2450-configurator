@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>LD2450 Zones</title>
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+
+  <body>
+    <div id="container">
+      <header>
+        <button id="menu-button" class="zone-btn square" aria-label="Home Assistant menu" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z" /></svg></button>
+        <h1>LD2450 Zones</h1>
+        <div id="controls">
+          <div class="device-select-group">
+            <label for="device-select">Device</label>
+            <select id="device-select">
+              <option value="" disabled selected>Loading devices...</option>
+            </select>
+            <button id="settings-button" style="display: none" title="Device settings" aria-label="Device settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z" /></svg></button>
+          </div>
+        </div>
+      </header>
+
+      <div id="main-content">
+        <div id="workspace">
+          <!-- Map -->
+          <div id="canvas-container">
+            <div id="edit-toolbar" role="toolbar" aria-label="Zone editing"></div>
+            <div id="map">
+              <canvas id="visualizationCanvas" aria-label="Map of the sensor's zones and targets"></canvas>
+              <div id="view-controls">
+                <button id="persistenceToggleButton" class="zone-btn" aria-pressed="false" title="Keep a trail of where targets have been">Trail</button>
+                <button id="calibrate-button" class="zone-btn" title="Set the installation angle and mounting with two short walks" hidden>Calibrate</button>
+                <button id="zoom-full" class="zone-btn" title="Show the sensor's full range">Full range</button>
+                <button id="zoom-fit" class="zone-btn" title="Fit the zones on screen">Fit zones</button>
+                <button id="zoom-out" class="zone-btn square" title="Zoom out" aria-label="Zoom out">−</button>
+                <button id="zoom-in" class="zone-btn square" title="Zoom in" aria-label="Zoom in">+</button>
+                <button id="fullscreen-button" class="zone-btn square" aria-label="Enter fullscreen mode">
+                  <span class="fullscreen-icon">⛶</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Zones (stored in Home Assistant) -->
+          <aside id="zone-panel">
+            <div class="zone-panel-head">
+              <h2>Zones <span id="polygon-count"></span></h2>
+              <div class="zone-panel-actions">
+                <button id="door-add" class="zone-btn" title="Mark a door; the entry/exit zone around it is worked out for you" disabled>Add door</button>
+                <button id="polygon-add" class="zone-btn primary" disabled>Add zone</button>
+              </div>
+            </div>
+            <div id="polygon-zone-list"></div>
+            <section id="detections" aria-labelledby="detections-title">
+              <h3 id="detections-title">Detected now</h3>
+              <ul id="detection-list"></ul>
+              <p id="detections-none">Nobody</p>
+            </section>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Confirmation Modal -->
+      <div id="confirmation-modal" class="modal-overlay" style="display: none">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 id="confirmation-title">Confirm Action</h3>
+            <button id="confirmation-close" class="close-button">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p id="confirmation-message">Are you sure you want to continue?</p>
+          </div>
+          <div class="modal-footer">
+            <button id="confirmation-confirm" class="btn-primary">Confirm</button>
+            <button id="confirmation-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prompt Modal -->
+      <div id="prompt-modal" class="modal-overlay" style="display: none">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 id="prompt-title">Enter Value</h3>
+            <button id="prompt-close" class="close-button">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p id="prompt-message">Please enter a value:</p>
+            <input type="text" id="prompt-input" class="prompt-input" placeholder="" />
+          </div>
+          <div class="modal-footer">
+            <button id="prompt-confirm" class="btn-primary">OK</button>
+            <button id="prompt-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings Modal -->
+      <div id="settings-modal" class="modal-overlay" style="display: none">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3>Device Settings</h3>
+            <button id="settings-close" class="close-button">&times;</button>
+          </div>
+          <div class="modal-body">
+            <div id="settings-sections">
+              <!-- Settings will be dynamically populated here -->
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button id="settings-save" class="btn-primary">Save Settings</button>
+            <button id="settings-cancel" class="btn-secondary">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="script.js"></script>
+  </body>
+</html>
