@@ -30,6 +30,13 @@ MAX_NAME = 60
 # The radar often loses people a little before they reach a door
 DOOR_SLACK = 300  # mm
 
+# Why an area is occupied
+REASON_VISIBLE = "visible"  # somebody is seen in it
+REASON_STILL = "still"  # disappeared away from the doors, so probably still there
+REASON_LEFT = "left"  # left through a door; the off delay is running
+REASON_MOVED = "moved"  # went somewhere else; the off delay is running
+REASON_LOST = "lost"  # disappeared, and it is not known whether they left
+
 type Point = tuple[float, float]
 
 
@@ -239,6 +246,7 @@ class OccupancyEngine:
         self.last_seen = LastSeen()
         self.next_check: float | None = None  # when time alone changes the result
         self.clear_at: dict[str, float] = {}  # when areas without anybody visible will clear
+        self.reasons: dict[str, str] = {}  # why each occupied area is occupied
         self._last_areas: set[str] = set()  # areas of the last people seen, away from doors
         self._last_points: list[Point] = []
         self._gone_at: float | None = None
@@ -296,6 +304,18 @@ class OccupancyEngine:
         checks.extend(at for uid, at in self._off_at.items() if uid not in held)
         self.next_check = min(checks, default=None)
         self.clear_at = {uid: max(at, until) if uid in held else at for uid, at in self._off_at.items()}
+        self.reasons = {uid: self._reason(uid, uid in inside, uid in held) for uid in self.occupied}
+
+    def _reason(self, uid: str, inside: bool, held: bool) -> str:
+        if inside:
+            return REASON_VISIBLE
+        if held:
+            return REASON_STILL if self.entries else REASON_LOST
+        if self._gone_at is not None and self.last_seen.left_by:
+            return REASON_LEFT
+        if self._gone_at is None or uid not in self._last_areas:
+            return REASON_MOVED
+        return REASON_LOST
 
     def _see(self, visible: list[Point]) -> None:
         away = [t for t in visible if not any(z.is_exit_for(t) for z in self.entries)]

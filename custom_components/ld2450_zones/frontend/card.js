@@ -2,7 +2,7 @@
 //   type: custom:ld2450-zones-card
 //   entity: binary_sensor.…_any_zone_occupancy
 // That entity has everything the card needs in its attributes: `zones`, each
-// area with the entity ID of its occupancy, and `targets`, the entity IDs of X and Y.
+// area with the entity ID of its occupancy (whose attributes tell why it is occupied), and `targets`, the entity IDs of X and Y.
 (() => {
   const NAME = "ld2450-zones-card";
   if (customElements.get(NAME)) return;
@@ -15,6 +15,17 @@
   const colorOf = ({ slot }) => COLORS[slot - 1] || `hsl(${(slot * 137.5) % 360} 65% 62%)`;
   const MILLIMETRES = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, yd: 914.4 };
   const PEOPLE_ICON = "M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z";
+
+  const duration = (s) => (s > 90 ? `${Math.ceil(s / 60)} min` : `${s} s`);
+  // Why a zone is occupied, from the attributes of its entity
+  const reasonText = ({ reason, left_by: door }, people) =>
+    ({
+      visible: people > 1 ? `${people} people detected` : "Someone detected",
+      still: "Probably sitting still",
+      left: `Left by ${door}`,
+      moved: "Went out of this zone",
+      lost: "No longer detected",
+    })[reason] || "Occupied";
 
   const isMap = (state) => Array.isArray(state?.attributes.zones);
 
@@ -69,15 +80,19 @@
   const STYLE = `
     :host { display: block; height: 100%; }
     ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; padding: 16px; gap: 12px; }
-    .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
     .title { font-size: var(--ha-font-size-l, 16px); font-weight: 500; color: var(--primary-text-color); }
-    .now { color: var(--secondary-text-color); font-size: 14px; text-align: right; }
-    .now.occupied { color: var(--primary-text-color); font-weight: 500; }
+    .now { color: var(--secondary-text-color); font-size: 14px; line-height: 20px; }
+    .why { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+    .why::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-sizing: border-box; }
+    .why.waiting::before { background: none; border: 2px solid var(--c); }
+    .why b { color: var(--primary-text-color); font-weight: 500; }
+    .why .wait { margin-left: auto; font-variant-numeric: tabular-nums; }
     svg.map { display: block; width: 100%; flex: 1 1 auto; min-height: 160px; }
     .zone { cursor: pointer; outline: none; }
     .shape { fill: var(--c); fill-opacity: .1; stroke: var(--c); stroke-opacity: .55; stroke-width: 1.5px; vector-effect: non-scaling-stroke; transition: fill-opacity .3s, stroke-opacity .3s; }
     .zone:focus-visible .shape { stroke-opacity: 1; stroke-width: 3px; }
     .occupied .shape { fill-opacity: .45; stroke-opacity: 1; stroke-width: 3.5px; animation: breathe 2s ease-in-out infinite; }
+    .waiting .shape { fill-opacity: .25; stroke-width: 2px; animation: none; }
     @keyframes breathe { 50% { fill-opacity: .25; } }
     .entry .shape { stroke-dasharray: 8 5; fill-opacity: .06; }
     .exclusion .shape { --c: var(--secondary-text-color); fill: url(#hatch); fill-opacity: .6; stroke-opacity: .4; }
@@ -152,6 +167,8 @@
     }
 
     disconnectedCallback() {
+      clearInterval(this.timer);
+      this.timer = null;
       this.sizes.disconnect();
       this.shape = null; // built again when it is put back
     }
@@ -198,14 +215,12 @@
         return;
       }
 
-      const head = card.querySelector(".head") || make("div", { class: "head" }, make("span", { class: "title" }));
-      this.now = make("span", { class: "now", "aria-live": "polite" });
-      head.append(this.now);
+      this.now = make("div", { class: "now", "aria-live": "polite" });
       this.map = draw("svg", { class: "map", role: "group", "aria-label": "Map of the zones" });
       this.map.append(
         draw("defs", {}, draw("pattern", { id: "hatch", width: 160, height: 160, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, draw("line", { class: "hatch", x1: 0, y1: 0, x2: 0, y2: 160, "stroke-width": 40 })))
       );
-      card.append(head, this.map);
+      card.append(this.now, this.map);
 
       // Areas at the bottom, doors on top of them
       const order = ["zone", "exclusion", "entry"];
@@ -272,30 +287,91 @@
       if (!this.map) return;
       const { states } = this._hass;
       this.card.classList.toggle("stale", state.state === "unavailable");
-      const occupied = this.items.filter(({ zone, elements, chip }) => {
+      const people = this.targets.map((ids) => this.position(ids)).filter((p) => p && !this.isIgnored(p));
+      const occupied = this.items.filter((item) => {
+        const { zone, elements, chip } = item;
         const on = states[zone.entity_id]?.state === "on";
-        elements.forEach((e) => e.classList.toggle("occupied", on));
-        elements[0].setAttribute("aria-label", `${zone.name}: ${on ? "occupied" : "clear"}`);
-        chip?.setAttribute("aria-label", `${zone.name}: ${on ? "occupied" : "clear"}`);
+        const attributes = states[zone.entity_id]?.attributes || {};
+        this.followClock(zone.entity_id, states[zone.entity_id]);
+        item.clearsAt = on && attributes.clears_at ? Date.parse(attributes.clears_at) : null;
+        item.reason = on ? reasonText(attributes, people.filter((p) => inside(p, zone.points)).length) : "";
+        elements.forEach((e) => {
+          e.classList.toggle("occupied", on);
+          e.classList.toggle("waiting", item.clearsAt !== null);
+        });
+        const label = `${zone.name}: ${on ? `occupied, ${item.reason}` : "clear"}`;
+        elements[0].setAttribute("aria-label", label);
+        chip?.setAttribute("aria-label", label);
         return on;
       });
-      const text = occupied.length ? occupied.map((i) => i.zone.name).join(", ") : "Nobody";
-      if (this.now.textContent !== text) this.now.textContent = text;
-      this.now.classList.toggle("occupied", occupied.length > 0);
+      this.explain(occupied);
 
       this.targets.forEach((ids, i) => {
-        const point = ids.map((id) => {
-          const target = states[id];
-          return parseFloat(target?.state) * (MILLIMETRES[target?.attributes.unit_of_measurement] || 1);
-        });
+        const point = this.position(ids);
         const dot = this.dots[i];
-        // No target reports nothing, or 0, 0 with older firmware
-        const present = point.every(Number.isFinite) && (point[0] !== 0 || point[1] !== 0);
-        dot.toggleAttribute("hidden", !present);
-        if (!present) return;
+        dot.toggleAttribute("hidden", !point);
+        if (!point) return;
         dot.style.transform = `translate(${point[0]}px, ${point[1]}px)`;
-        dot.classList.toggle("ignored", this.zones.some((z) => z.type === "exclusion" && inside(point, z.points)));
+        dot.classList.toggle("ignored", this.isIgnored(point));
       });
+    }
+
+    // Where a target is, or null without one: it then reports nothing, or 0, 0 with older firmware
+    position(ids) {
+      const point = ids.map((id) => {
+        const target = this._hass.states[id];
+        return parseFloat(target?.state) * (MILLIMETRES[target?.attributes.unit_of_measurement] || 1);
+      });
+      return point.every(Number.isFinite) && (point[0] !== 0 || point[1] !== 0) ? point : null;
+    }
+
+    isIgnored(point) {
+      return this.zones.some((z) => z.type === "exclusion" && inside(point, z.points));
+    }
+
+    // The clock of this device can differ from Home Assistant's: a change that
+    // has just come in tells by how much
+    followClock(id, state) {
+      this.seen = this.seen || new Map();
+      const before = this.seen.get(id);
+      if (before && state && before !== state) this.clockOffset = Date.now() - Date.parse(state.last_updated);
+      this.seen.set(id, state);
+    }
+
+    // One line for each occupied zone with the reason, and when it clears
+    explain(occupied) {
+      const key = JSON.stringify(occupied.map((i) => [i.zone.slot, i.reason, i.clearsAt !== null]));
+      if (key !== this.now.dataset.key) {
+        this.now.dataset.key = key;
+        occupied.forEach((item) => (item.wait = make("span", { class: "wait", "aria-hidden": "true" })));
+        this.now.replaceChildren(
+          ...(occupied.length
+            ? occupied.map((i) => make("div", { class: `why${i.clearsAt !== null ? " waiting" : ""}`, style: `--c: ${colorOf(i.zone)}` }, make("b", {}, i.zone.name), i.reason, i.wait))
+            : ["Nobody"])
+        );
+      }
+      this.waiting = occupied.filter((i) => i.clearsAt !== null);
+      occupied.forEach((i) => i.clearsAt === null && this.badge(i, "● Occupied"));
+      this.countDown();
+      if (this.waiting.length && !this.timer) this.timer = setInterval(() => this.countDown(), 1000);
+      if (!this.waiting.length && this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    }
+
+    countDown() {
+      this.waiting.forEach((item) => {
+        const left = Math.max(0, Math.ceil((item.clearsAt - Date.now() + (this.clockOffset || 0)) / 1000));
+        const text = `Clears in ${duration(left)}`;
+        if (item.wait.textContent !== text) item.wait.textContent = text;
+        this.badge(item, text);
+      });
+    }
+
+    badge({ elements }, text) {
+      const badge = elements[1].querySelector(".badge");
+      if (badge.textContent !== text) badge.textContent = text;
     }
 
     clickable(element, zone) {
@@ -319,7 +395,7 @@
   window.customCards.push({
     type: NAME,
     name: "LD2450 Zones",
-    description: "Live map of a sensor's zones that shows which are occupied",
+    description: "Live map of a sensor's zones that shows which are occupied, and why",
     preview: true,
     documentationURL: "https://github.com/fixtse/ld2450-configurator#dashboard-card",
   });

@@ -19,7 +19,7 @@ They are added to the sensor's own device:
 
 | Entity | |
 |---|---|
-| `<area> occupancy` | One per area: somebody is inside. |
+| `<area> occupancy` | One per area: somebody is inside. Its attributes tell why it is occupied: `reason`, `left_by` (the door) and `clears_at`. |
 | `Any zone occupancy` | Somebody is in any of the areas. Its attributes have what the map card needs: the shapes of all zones (`zones`) and the target entities (`targets`). |
 | `Last seen in` | The area the last person is or was in, or the door they left through. Attributes: `present` (still there) and `left_by` (the door, if they left). |
 
@@ -42,7 +42,17 @@ You choose this when you add the sensor. Change it, or single times, at the top 
 
 ## Dashboard card
 
-The integration comes with a map card; there is no resource to add. It shows the zones and people live. Occupied zones are filled, outlined and marked **Occupied**, and are named at the top and in the list below the map. Click a zone for its history.
+The integration comes with a map card; there is no resource to add. It shows the zones and people live. Occupied zones are filled and outlined. Above the map, each one has a line that says why it is occupied, and when it will clear:
+
+| Card | `reason` | |
+|---|---|---|
+| Someone detected / 2 people detected | `visible` | The radar sees them in the zone now. |
+| Probably sitting still | `still` | They disappeared away from the doors. |
+| Left by *door* | `left` | They disappeared at that door. |
+| Went out of this zone | `moved` | They were seen somewhere else after it. |
+| No longer detected | `lost` | They disappeared, and without doors it is not known whether they left. |
+
+Click a zone for its history.
 
 Edit a dashboard, press **Add card** and choose **LD2450 Zones**, or choose **Manual** and paste this. **Add to a dashboard** on the LD2450 Zones page gives you the code with your sensor filled in.
 

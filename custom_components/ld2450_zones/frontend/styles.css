@@ -1322,13 +1322,47 @@ button:focus-visible {
 
 /* Zones in the sensor itself, offered for copying */
 #usage {
-  display: grid;
-  gap: var(--space-sm);
-  margin: var(--space-md) var(--space-md) 0;
+  margin: var(--space-sm) var(--space-md) 0;
 }
 
 #usage[hidden],
 #usage [hidden] {
+  display: none;
+}
+
+#usage summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 var(--space-sm);
+  padding: var(--space-sm) 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+#usage summary::-webkit-details-marker {
+  display: none;
+}
+
+#usage summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+#usage details[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+#usage.ask summary {
+  cursor: default;
+}
+
+#usage.ask summary::after {
   display: none;
 }
 
@@ -1337,23 +1371,27 @@ button:focus-visible {
   font-size: var(--font-size-base);
 }
 
+#usage-effect {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
 #usage p,
-#usage summary {
-  margin: 0;
+#usage-effect {
   font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
-#usage summary {
-  cursor: pointer;
+#usage p {
+  margin: var(--space-sm) 0 0;
 }
 
 /* Before the first choice: one per line, with its examples */
-#usage-choices.ask {
+#usage.ask #usage-choices {
   grid-template-columns: 1fr;
 }
 
-#usage-choices.ask .zone-btn {
+#usage.ask #usage-choices .zone-btn {
   display: flex;
   flex-wrap: wrap;
   align-content: center;
@@ -1369,7 +1407,7 @@ button:focus-visible {
   color: var(--text-secondary);
 }
 
-#usage-choices:not(.ask) small {
+#usage:not(.ask) #usage-choices small {
   display: none;
 }
 

@@ -51,6 +51,26 @@
   },
   "entity": {
     "binary_sensor": {
+      "area": {
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "visible": "Someone is detected",
+              "still": "Probably sitting still",
+              "left": "Left through a door",
+              "moved": "Went out of this area",
+              "lost": "No longer detected"
+            }
+          },
+          "left_by": {
+            "name": "Left by"
+          },
+          "clears_at": {
+            "name": "Clears at"
+          }
+        }
+      },
       "any": {
         "name": "Any zone occupancy"
       }

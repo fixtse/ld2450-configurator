@@ -1885,6 +1885,7 @@ document.addEventListener("DOMContentLoaded", () => {
       calibration = null;
       polygonZones = [];
       radarZones = mapEntity = settings = null;
+      document.querySelector("#usage details").open = false;
       renderPolygonPanel();
     }
     try {
@@ -2355,7 +2356,11 @@ document.addEventListener("DOMContentLoaded", () => {
     box.hidden = !settings || polyEdit !== null || calibration !== null;
     if (box.hidden) return;
     const { usage } = settings;
-    document.getElementById("usage-title").textContent = "People here mostly…";
+    // Open until something is chosen; then one line that can be opened again
+    const details = box.querySelector("details");
+    if (!usage) details.open = true;
+    box.classList.toggle("ask", !usage);
+    document.getElementById("usage-current").textContent = usage ? USAGES[usage].label : "";
     const choices = document.getElementById("usage-choices");
     if (!choices.children.length)
       Object.entries(USAGES).forEach(([id, { label, examples }]) => {
@@ -2366,7 +2371,6 @@ document.addEventListener("DOMContentLoaded", () => {
         b.append(example);
         choices.append(b);
       });
-    choices.classList.toggle("ask", !usage);
     choices.querySelectorAll("button").forEach((b) => {
       b.setAttribute("aria-pressed", b.dataset.usage === usage);
       b.disabled = usageBusy;
@@ -2379,7 +2383,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // Only one of the two waiting times is in use, depending on the doors
     const wait = hasDoors ? "hold" : "hold_without_doors";
     const still = Math.max(settings[wait], settings.off_delay);
-    document.querySelector("#usage-times summary").textContent = hasDoors
+    document.getElementById("usage-effect").textContent = !usage
+      ? ""
+      : hasDoors
       ? `Clears after ${duration(settings.off_delay)}, or ${duration(still)} if someone sits still`
       : `Clears ${duration(still)} after nobody is visible`;
     TIMES.forEach((key) => {
@@ -2403,9 +2409,13 @@ document.addEventListener("DOMContentLoaded", () => {
     usageBusy = false;
     renderUsage();
     await loadPolygonZones();
+    if (change.usage && settings?.usage === change.usage) document.querySelector("#usage details").open = false;
   }
 
   function setupUsage() {
+    document.querySelector("#usage summary").addEventListener("click", (e) => {
+      if (settings && !settings.usage) e.preventDefault();
+    });
     TIMES.forEach((key) => {
       const input = document.getElementById(`time-${key}`);
       input.addEventListener("change", () => {

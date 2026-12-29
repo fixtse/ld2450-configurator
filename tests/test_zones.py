@@ -298,3 +298,38 @@ def test_radar_zones_need_free_slots():
     full = [zone(i, f"z{i}", box(0, 0, 9, 9)) for i in range(1, zones.MAX_SLOTS + 1)]
     with pytest.raises(zones.InvalidZone):
         imported(("Sofa", (0, 0, 9, 9)), used=full)
+
+
+def test_reasons():
+    home = Home(KITCHEN, HALL, DOOR, off_delay=15, hold=60)
+
+    def why():
+        names = {z.uid: z.name for z in (KITCHEN, HALL)}
+        assert home.engine.reasons.keys() == home.engine.occupied
+        return {names[uid]: reason for uid, reason in home.engine.reasons.items()}
+
+    home.see((100, 3000))
+    assert why() == {"Hall": "visible"}
+    home.see((100, 1500))
+    assert why() == {"Hall": "moved", "Kitchen": "visible"}
+    home.see(None)
+    assert why() == {"Hall": "moved", "Kitchen": "still"}
+    home.see(None, after=20)
+    assert why() == {"Kitchen": "still"}
+    home.see((100, 1500))
+    home.see((100, 3800))
+    assert why() == {"Kitchen": "moved", "Hall": "visible"}
+    home.see((100, 4200))  # beyond the door
+    assert why() == {"Kitchen": "moved", "Hall": "moved"}
+    home.see(None)
+    assert why() == {"Kitchen": "left", "Hall": "left"}
+    home.see(None, after=15)
+    assert why() == {}
+
+
+@pytest.mark.parametrize("without", [0, 120])
+def test_reason_without_doors(without):
+    home = Home(KITCHEN, without=without)
+    home.see((100, 1500))
+    home.see(None)
+    assert list(home.engine.reasons.values()) == ["lost"]

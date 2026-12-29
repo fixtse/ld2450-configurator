@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .entity import Ld2450Entity
 from .runtime import Ld2450ConfigEntry, SensorRuntime
-from .zones import TYPE_AREA, Zone
+from .zones import REASON_LEFT, TYPE_AREA, Zone
 
 
 async def async_setup_entry(
@@ -41,25 +43,38 @@ async def async_setup_entry(
 
 
 class AreaOccupancy(Ld2450Entity, BinarySensorEntity):
-    """Is somebody in this area?"""
+    """Is somebody in this area? The attributes tell why it is occupied."""
 
     _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
+    _attr_translation_key = "area"
 
     def __init__(self, runtime: SensorRuntime, zone: Zone) -> None:
         """Follow the zone by its ID: its shape and name can change."""
         self._uid = zone.uid
+        self._why: tuple[str | None, str | None, float | None] | None = None
         self._attr_name = f"{zone.name} occupancy"
         super().__init__(runtime, zone.uid)
 
     def _refresh(self) -> bool:
-        before = (self._attr_is_on, self._attr_name)
+        before = (self._attr_is_on, self._attr_name, self._why)
         zone = next((z for z in self.runtime.zones.values() if z.uid == self._uid), None)
         if zone and (name := f"{zone.name} occupancy") != self._attr_name:
             self._attr_name = name
             if self.registry_entry:
                 er.async_get(self.hass).async_update_entity(self.entity_id, original_name=name)
-        self._attr_is_on = self._uid in self.runtime.engine.occupied
-        return before != (self._attr_is_on, self._attr_name)
+        engine = self.runtime.engine
+        self._attr_is_on = self._uid in engine.occupied
+        reason = engine.reasons.get(self._uid)
+        left_by = engine.last_seen.left_by if reason == REASON_LEFT else None
+        why = (reason, left_by, engine.clear_at.get(self._uid) if self._attr_is_on else None)
+        if why != self._why:
+            # Only then, or the time would be a little different on every update
+            self._why = why
+            clears_at = None
+            if why[2] is not None:
+                clears_at = dt_util.utcnow() + timedelta(seconds=why[2] - self.runtime.hass.loop.time())
+            self._attr_extra_state_attributes = {"reason": reason, "left_by": left_by, "clears_at": clears_at}
+        return before != (self._attr_is_on, self._attr_name, self._why)
 
 
 class AnyOccupancy(Ld2450Entity, BinarySensorEntity):
