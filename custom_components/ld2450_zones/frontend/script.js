@@ -1520,7 +1520,8 @@ document.addEventListener("DOMContentLoaded", () => {
           detail: `${(Math.hypot(t.x, t.y) / 1000).toFixed(1)} m · ${t.speed ? "moving" : "still"}`,
         };
       });
-    const key = JSON.stringify([rows, dataStale]);
+    const last = polygonZones.filter((z) => clearsIn(z) !== null).map((z) => z.name);
+    const key = JSON.stringify([rows, last, dataStale]);
     const list = document.getElementById("detection-list");
     if (list.dataset.key === key) return;
     list.dataset.key = key;
@@ -1540,7 +1541,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     const none = document.getElementById("detections-none");
     none.hidden = rows.length > 0;
-    none.textContent = dataStale ? "Waiting for Home Assistant" : "Nobody";
+    none.textContent = dataStale ? "Waiting for Home Assistant" : last.length ? `Nobody. Last seen in ${last.join(", ")}` : "Nobody";
   }
 
   function setupMobileFullscreen() {
@@ -1786,6 +1787,7 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   };
   let polygonZones = []; // every slot, used or not; the backend sets how many there are
+  let clearTimes = new Map(); // slot -> when an occupied zone without anybody visible will clear
   let polyDevice = null; // device the zones above belong to
   let polyLoaded = false; // false until its zones have been read once
   let polySaving = false;
@@ -1852,7 +1854,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function isZoneOccupied(zone) {
     if (zone.type === "exclusion") return false;
-    return zone.occupied || targets.some((t) => t.active && !isTargetExcluded(t) && pointInPolygon(t.x, t.y, zone.points));
+    return zone.occupied || isSomeoneIn(zone);
+  }
+
+  const isSomeoneIn = (zone) =>
+    targets.some((t) => t.active && !isTargetExcluded(t) && pointInPolygon(t.x, t.y, zone.points));
+
+  // Milliseconds until an occupied zone clears by itself, or null while somebody is visible in it
+  function clearsIn(zone) {
+    if (!zone.occupied || !clearTimes.has(zone.slot) || isSomeoneIn(zone)) return null;
+    return Math.max(0, clearTimes.get(zone.slot) - Date.now());
   }
 
   async function loadPolygonZones() {
@@ -1871,6 +1882,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await command("zones", { device_id: deviceId });
       // The device or the edit state may have changed while this was loading.
       if (deviceId !== polyDevice || polyEdit !== null || calibration !== null) return;
+      // Kept apart: it changes every time, and the list is only rebuilt when the zones do
+      clearTimes = new Map(data.zones.filter((z) => z.clears_in != null).map((z) => [z.slot, Date.now() + z.clears_in * 1000]));
+      data.zones.forEach((z) => delete z.clears_in);
       const changed = JSON.stringify(data.zones) !== JSON.stringify(polygonZones);
       polygonZones = data.zones;
       const firstLoad = !polyLoaded;
@@ -2491,12 +2505,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateZoneOccupancy() {
     document.querySelectorAll(".zone-row").forEach((row) => {
-      const occupied = isZoneOccupied(polyZone(Number(row.dataset.slot)));
-      const { type } = polyZone(Number(row.dataset.slot));
-      const text = occupied ? "Occupied" : type === "exclusion" ? "" : type === "entry" ? (row.classList.contains("zone-door") ? "Door" : ZONE_TYPES.entry.label) : "Zone";
+      const zone = polyZone(Number(row.dataset.slot));
+      const { type } = zone;
+      const occupied = isZoneOccupied(zone);
+      const wait = clearsIn(zone);
+      const text = wait !== null ? (wait >= 60000 ? `Clears in ${Math.ceil(wait / 60000)} min` : "Clears in < 1 min") : occupied ? "Occupied" : type === "exclusion" ? "" : type === "entry" ? (row.classList.contains("zone-door") ? "Door" : ZONE_TYPES.entry.label) : "Zone";
       row.classList.toggle("occupied", occupied);
+      row.classList.toggle("waiting", wait !== null);
       const status = row.querySelector(".zone-status");
       if (status.textContent !== text) status.textContent = text;
+      status.title = wait !== null ? "Nobody is visible here now. Someone who sits still can disappear from the radar." : "";
     });
   }
 

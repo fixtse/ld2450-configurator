@@ -14,6 +14,7 @@ first corner, and width. The page derives the points from it.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from math import hypot
 from typing import Any
 from uuid import uuid4
 
@@ -27,6 +28,8 @@ MAX_POINTS = 16
 MAX_COORDINATE = 10000
 MAX_NAME = 60
 DEFAULT_HOLD = 300
+# The radar often loses people a little before they reach a door
+DOOR_SLACK = 300  # mm
 
 type Point = tuple[float, float]
 
@@ -82,6 +85,25 @@ class Zone:
                 inside = not inside
             xj, yj = xi, yi
         return inside
+
+    def distance(self, point: Point) -> float:
+        """Distance in mm from the point to the zone, 0 when inside."""
+        if self.contains(point):
+            return 0
+        x, y = point
+        nearest = float("inf")
+        xj, yj = self.points[-1]
+        for xi, yi in self.points:
+            dx, dy = xi - xj, yi - yj
+            length = dx * dx + dy * dy
+            along = max(0, min(1, ((x - xj) * dx + (y - yj) * dy) / length)) if length else 0
+            nearest = min(nearest, hypot(x - xj - along * dx, y - yj - along * dy))
+            xj, yj = xi, yi
+        return nearest
+
+    def is_exit_for(self, point: Point) -> bool:
+        """Could somebody who disappears at this point have left by this entry zone?"""
+        return self.distance(point) <= (DOOR_SLACK if self.door else 0)
 
     @property
     def size(self) -> float:
@@ -162,6 +184,7 @@ class OccupancyEngine:
         self.occupied: set[str] = set()  # uids of areas
         self.last_seen = LastSeen()
         self.next_check: float | None = None  # when time alone changes the result
+        self.clear_at: dict[str, float] = {}  # when areas without anybody visible will clear
         self._last_areas: set[str] = set()  # areas of the last people seen, away from doors
         self._last_points: list[Point] = []
         self._gone_at: float | None = None
@@ -218,9 +241,10 @@ class OccupancyEngine:
         self.occupied = active | (self.occupied - expired)
         checks.extend(self._off_at.values())
         self.next_check = min(checks, default=None)
+        self.clear_at = {uid: until + self.off_delay for uid in held} | self._off_at
 
     def _see(self, visible: list[Point]) -> None:
-        away = [t for t in visible if not any(z.contains(t) for z in self.entries)]
+        away = [t for t in visible if not any(z.is_exit_for(t) for z in self.entries)]
         self._last_areas = {z.uid for z in self.areas if any(z.contains(t) for t in away)}
         self._last_points = visible
         name = next(
@@ -232,5 +256,6 @@ class OccupancyEngine:
     def _lose(self) -> None:
         door = None
         if not self._last_areas:
-            door = next((z.name for t in self._last_points for z in self.entries if z.contains(t)), None)
+            exits = [(z.distance(t), z.name) for t in self._last_points for z in self.entries if z.is_exit_for(t)]
+            door = min(exits, key=lambda e: e[0], default=(0, None))[1]
         self.last_seen = LastSeen(door or self.last_seen.name, present=False, left_by=door)

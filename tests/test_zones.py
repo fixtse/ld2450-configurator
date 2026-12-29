@@ -97,6 +97,53 @@ def test_leaving_by_the_door():
     assert home.engine.last_seen == zones.LastSeen("Kitchen", False)
 
 
+def test_lost_just_before_the_door():
+    # Positions and zones of a real walk: into the bedroom, then out by its door
+    bedroom = zone(1, "Bedroom", [[30, 1946], [1436, 1946], [1436, -20], [30, -20]])
+    shape = [[1380, 600], [130, 600], [130, -340], [1380, -340]]
+    door = zone(9, "Door 3", shape, type="entry", door={"zone": 1, "edge": 2, "at": 680, "width": 900})
+    home = Home(bedroom, door)
+    home.see((288, 518))
+    home.see((250, 544))
+    assert home.see((161, 611)) == {"Bedroom"}
+    assert home.engine.clear_at == {}
+    assert home.see(None) == {"Bedroom"}
+    assert home.engine.last_seen == zones.LastSeen("Door 3", False, "Door 3")
+    assert home.engine.clear_at == {bedroom.uid: home.now + 15}
+    assert home.see(None, after=15) == set()
+
+    # Further away it is somebody sitting still
+    home.see((161, 901))
+    home.see(None)
+    assert home.engine.clear_at == {bedroom.uid: home.now + 315}
+    assert home.see(None, after=299) == {"Bedroom"}
+    assert home.engine.last_seen == zones.LastSeen("Bedroom", False)
+
+
+def test_no_slack_around_entry_zones_drawn_by_hand():
+    home = Home(KITCHEN, HALL, DOOR, off_delay=0)
+    home.see((100, 3490))
+    assert home.see(None) == {"Hall"}
+
+
+def test_the_nearest_door_is_the_one_used():
+    doors = [
+        zone(5, "Left", box(-500, 0, -100, 500), type="entry", door={"zone": 1, "edge": 0, "at": 1, "width": 400}),
+        zone(6, "Right", box(100, 0, 900, 500), type="entry", door={"zone": 1, "edge": 0, "at": 2, "width": 800}),
+    ]
+    home = Home(zone(1, "Room", box(-1000, 0, 1000, 3000)), *doors)
+    home.see((50, 400))
+    home.see(None)
+    assert home.engine.last_seen.left_by == "Right"
+
+
+def test_distance():
+    square = zone(1, "Square", box(0, 0, 100, 100))
+    assert square.distance((50, 50)) == 0
+    assert square.distance((150, 50)) == 50
+    assert square.distance((130, 140)) == 50
+
+
 def test_beyond_the_door_counts_for_no_area():
     home = Home(KITCHEN, HALL, DOOR, off_delay=0)
     assert home.see((100, 4200)) == set()

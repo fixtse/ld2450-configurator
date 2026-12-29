@@ -81,6 +81,7 @@ async def ws_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, A
     """Return every slot, used or not, with some free ones after the last."""
     registry = er.async_get(hass)
     count = min(MAX_SLOTS, max(runtime.zones, default=0) + 20)
+    clear_at, now = runtime.engine.clear_at, hass.loop.time()
     zones = []
     for slot in range(1, count + 1):
         if not (zone := runtime.zones.get(slot)):
@@ -90,6 +91,8 @@ async def ws_zones(hass: HomeAssistant, runtime: SensorRuntime, msg: dict[str, A
             {
                 **{k: v for k, v in zone.as_dict().items() if k != "uid"},
                 "occupied": zone.uid in runtime.engine.occupied,
+                # Seconds until it clears if nobody is seen again, None while somebody is visible
+                "clears_in": round(max(0, clear_at[zone.uid] - now)) if zone.uid in clear_at else None,
                 "occupancy_entity": registry.async_get_entity_id("binary_sensor", DOMAIN, zone.uid),
             }
         )

@@ -1009,6 +1009,14 @@ button:focus-visible {
   border-radius: 99px;
 }
 
+/* Still occupied, but nobody is visible */
+.zone-row.occupied.waiting .zone-status {
+  color: #5fdc92;
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px #5fdc92;
+  white-space: nowrap;
+}
+
 .zone-editor {
   margin-bottom: var(--space-sm);
   padding: var(--space-md);
