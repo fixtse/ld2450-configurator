@@ -36,8 +36,10 @@
               <div id="view-controls">
                 <button id="persistenceToggleButton" class="zone-btn" aria-pressed="false" title="Keep a trail of where targets have been">Trail</button>
                 <button id="calibrate-button" class="zone-btn" title="Set the installation angle and mounting with two short walks" hidden>Calibrate</button>
-                <button id="zoom-full" class="zone-btn" title="Show the sensor's full range">Full range</button>
-                <button id="zoom-fit" class="zone-btn" title="Fit the zones on screen">Fit zones</button>
+                <button id="view-toggle" class="zone-btn square">
+                  <svg class="icon outline show-full" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 21 13A12.7 12.7 0 0 1 3 13Z" /></svg>
+                  <svg class="icon outline show-fit" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4H20V20H4ZM11 4V20M11 12H20" /></svg>
+                </button>
                 <button id="zoom-out" class="zone-btn square" title="Zoom out" aria-label="Zoom out">−</button>
                 <button id="zoom-in" class="zone-btn square" title="Zoom in" aria-label="Zoom in">+</button>
                 <button id="fullscreen-button" class="zone-btn square" aria-label="Enter fullscreen mode">

@@ -668,6 +668,18 @@ button:disabled {
   fill: currentColor;
 }
 
+.icon.outline {
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+#view-toggle[data-next="fit"] .show-full,
+#view-toggle:not([data-next="fit"]) .show-fit {
+  display: none;
+}
+
 header {
   display: flex;
   flex-wrap: wrap;

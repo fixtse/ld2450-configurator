@@ -250,7 +250,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // corner in mm and the zoom in pixels per mm.
   const canvasSize = { width: 960, height: 600 };
   const view = { x0: -6000, y0: 0, k: 0.08 };
-  let viewAdjusted = false; // the user zoomed or panned; keep it on resize
+  // "fit": the zones, "full": the sensor's range, null: zoomed or moved by the user, kept on resize
+  let viewMode = "fit";
 
   function scaleX(value) {
     return (value - view.x0) * view.k;
@@ -274,8 +275,25 @@ document.addEventListener("DOMContentLoaded", () => {
     view.k = Math.max(0.02, Math.min(1, view.k * factor));
     view.x0 = x - px / view.k;
     view.y0 = y - py / view.k;
-    viewAdjusted = true;
+    setViewMode(null);
     drawVisualization();
+  }
+
+  // One button for both views: it offers the one that is not shown
+  const hasZones = () => polygonZones.some((z) => z.points.length >= 3);
+  const nextView = () => (hasZones() && viewMode !== "fit" ? "fit" : "full");
+  function setViewMode(mode) {
+    viewMode = mode;
+    updateViewToggle();
+  }
+
+  function updateViewToggle() {
+    const button = document.getElementById("view-toggle");
+    const next = nextView();
+    if (button.dataset.next === next) return;
+    button.dataset.next = next;
+    button.title = next === "fit" ? "Fit zones" : "Show full range";
+    button.setAttribute("aria-label", button.title);
   }
 
   // Show the zones and the sensor, or the sensor's full range
@@ -300,7 +318,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     view.x0 = (x1 + x2) / 2 - canvasSize.width / 2 / view.k;
     view.y0 = (y1 + y2) / 2 - canvasSize.height / 2 / view.k;
-    viewAdjusted = full;
+    setViewMode(full ? "full" : "fit");
     drawVisualization();
   }
 
@@ -353,6 +371,7 @@ document.addEventListener("DOMContentLoaded", () => {
     drawSensor();
     targets.forEach((target) => target.active && drawTarget(target));
     updateZoneOccupancy();
+    updateViewToggle();
     renderDetections();
   }
 
@@ -464,7 +483,7 @@ document.addEventListener("DOMContentLoaded", () => {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    if (resized && !viewAdjusted && !polyEdit && !calibration) fitView();
+    if (resized && viewMode && !polyEdit && !calibration) fitView(viewMode === "full");
     else drawVisualization();
   }
 
@@ -1480,7 +1499,7 @@ document.addEventListener("DOMContentLoaded", () => {
       calibration.start = angle;
       updateCalibrationFields();
     }
-    if (!viewAdjusted && !polyEdit && !calibration) fitView();
+    if (viewMode && !polyEdit && !calibration) fitView(viewMode === "full");
   }
 
   // ==========================
@@ -2894,6 +2913,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const [mx, my] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
       view.x0 -= (mx - g.x) / view.k;
       view.y0 -= (my - g.y) / view.k;
+      setViewMode(null);
       zoomView(distance / (g.distance || 1), mx, my);
       Object.assign(g, { distance, x: mx, y: my });
       return;
@@ -2915,6 +2935,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (g.type === "pan") {
       view.x0 -= (pos.x - g.last.x) / view.k;
       view.y0 -= (pos.y - g.last.y) / view.k;
+      setViewMode(null);
       canvas.style.cursor = "grabbing";
     } else if (g.type === "calibration") {
       calibration.line[g.index] = calibrationPoint(pos);
@@ -3105,8 +3126,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const centreZoom = (f) => () => zoomView(f, canvasSize.width / 2, canvasSize.height / 2);
     document.getElementById("zoom-in").addEventListener("click", centreZoom(1.3));
     document.getElementById("zoom-out").addEventListener("click", centreZoom(1 / 1.3));
-    document.getElementById("zoom-fit").addEventListener("click", () => fitView());
-    document.getElementById("zoom-full").addEventListener("click", () => fitView(true));
+    document.getElementById("view-toggle").addEventListener("click", () => fitView(nextView() === "full"));
     document.getElementById("polygon-add").addEventListener("click", addPolygonZone);
     document.getElementById("door-add").addEventListener("click", addDoor);
     document.getElementById("calibrate-button").addEventListener("click", startCalibration);
