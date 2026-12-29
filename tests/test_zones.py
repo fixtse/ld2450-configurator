@@ -115,9 +115,30 @@ def test_lost_just_before_the_door():
     # Further away it is somebody sitting still
     home.see((161, 901))
     home.see(None)
-    assert home.engine.clear_at == {bedroom.uid: home.now + 315}
-    assert home.see(None, after=299) == {"Bedroom"}
+    assert home.engine.clear_at == {bedroom.uid: home.now + 30}
+    assert home.see(None, after=29) == {"Bedroom"}
     assert home.engine.last_seen == zones.LastSeen("Bedroom", False)
+
+
+def test_hold_and_off_delay_do_not_add_up():
+    for hold, off_delay, total in ((30, 15, 30), (10, 15, 15), (30, 0, 30)):
+        door = zone(4, "Front door", DOOR.points, type="entry", hold=hold)
+        home = Home(KITCHEN, HALL, door, off_delay=off_delay)
+        home.see((100, 1500))
+        home.see(None)
+        assert home.engine.clear_at == {KITCHEN.uid: home.now + total}
+        lost = home.now
+        while home.engine.next_check is not None:
+            assert home.engine.next_check > home.now  # never asks to be called at once, over and over
+            assert home.engine.occupied == {KITCHEN.uid}
+            home.see(None, after=home.engine.next_check - home.now)
+        assert home.now - lost == total
+        assert home.engine.occupied == set()
+
+
+def test_hold_time_limits():
+    assert zone(4, "Door", DOOR.points, type="entry").hold == 30
+    assert zone(4, "Door", DOOR.points, type="entry", hold=1).hold == 10
 
 
 def test_no_slack_around_entry_zones_drawn_by_hand():

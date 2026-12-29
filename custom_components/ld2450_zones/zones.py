@@ -5,7 +5,7 @@ Coordinates are in mm, in the radar's coordinate system. Zone types:
 - "exclusion": targets inside are ignored by everything else
 - "entry": where people come in and leave. Once there is one, somebody who
   disappears anywhere else is taken to be sitting still, and keeps their area
-  occupied for at most the zone's hold time.
+  occupied until the zone's hold time after they were last seen.
 An entry zone can be a door on a wall of an area: {zone, edge, at, width} =
 slot of the area, side, distance in mm of the door's centre from the side's
 first corner, and width. The page derives the points from it.
@@ -27,7 +27,9 @@ MAX_SLOTS = 100
 MAX_POINTS = 16
 MAX_COORDINATE = 10000
 MAX_NAME = 60
-DEFAULT_HOLD = 300
+DEFAULT_HOLD = 30  # seconds
+MIN_HOLD = 10
+MAX_HOLD = 3600
 # The radar often loses people a little before they reach a door
 DOOR_SLACK = 300  # mm
 
@@ -64,7 +66,7 @@ class Zone:
             name=name,
             points=check_points(data.get("points")),
             type=zone_type,
-            hold=max(60, min(_integer(data.get("hold") or DEFAULT_HOLD), 3600)),
+            hold=max(MIN_HOLD, min(_integer(data.get("hold") or DEFAULT_HOLD), MAX_HOLD)),
             door=check_door(data.get("door"), slot) if zone_type == TYPE_ENTRY else None,
         )
         if data.get("uid"):
@@ -230,18 +232,18 @@ class OccupancyEngine:
                 if held:
                     checks.append(until)
 
-        active = inside | held
-        for uid in active:
+        for uid in inside:
             self._off_at.pop(uid, None)
-        for uid in self.occupied - active:
+        # The off delay runs during the hold, so the two do not add up
+        for uid in self.occupied - inside:
             self._off_at.setdefault(uid, now + self.off_delay)
-        expired = {uid for uid, at in self._off_at.items() if at <= now}
+        expired = {uid for uid, at in self._off_at.items() if at <= now and uid not in held}
         for uid in expired:
             del self._off_at[uid]
-        self.occupied = active | (self.occupied - expired)
-        checks.extend(self._off_at.values())
+        self.occupied = inside | held | (self.occupied - expired)
+        checks.extend(at for uid, at in self._off_at.items() if uid not in held)
         self.next_check = min(checks, default=None)
-        self.clear_at = {uid: until + self.off_delay for uid in held} | self._off_at
+        self.clear_at = {uid: max(at, until) if uid in held else at for uid, at in self._off_at.items()}
 
     def _see(self, visible: list[Point]) -> None:
         away = [t for t in visible if not any(z.is_exit_for(t) for z in self.entries)]

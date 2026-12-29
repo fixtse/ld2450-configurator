@@ -215,6 +215,10 @@ document.addEventListener("DOMContentLoaded", () => {
         speed: getEntityStateMM(field("speed")),
       };
     });
+    // Someone disappeared: get the time their zone clears
+    const people = targets.filter((t) => t.active).length;
+    if (people < peopleSeen) setTimeout(loadPolygonZones, 400);
+    peopleSeen = people;
     if (calibration && calibration.recording) recordCalibration();
     if (calibration && calibration.guide && calibration.guide.running) recordGuide();
     if (isPersistenceEnabled) {
@@ -226,6 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
     drawVisualization();
   }
 
+  let peopleSeen = 0;
   let installationAngle = 0;
   let detectionRange = 6000;
 
@@ -1912,7 +1917,7 @@ document.addEventListener("DOMContentLoaded", () => {
       // Only used if the zone is given another type
       name: EXCLUSION_NAME.test(zone.name) ? `Zone ${slot}` : zone.name,
       type: zone.points.length ? zone.type || "zone" : "zone",
-      hold: zone.hold || 300,
+      hold: zone.hold || 30,
       points: copyPoints(zone.points),
       isDoor: Boolean(doorParent(zone.door)),
       door: doorParent(zone.door) ? { ...zone.door } : null,
@@ -2470,18 +2475,17 @@ document.addEventListener("DOMContentLoaded", () => {
     if (polyEdit.type === "entry") {
       const label = document.createElement("label");
       label.className = "zone-hold";
-      label.append("Clear anyway after (minutes)");
+      label.append("Clear anyway after (seconds)");
       const input = document.createElement("input");
       input.type = "number";
       input.id = "polygon-hold";
-      input.min = 1;
-      input.max = 60;
-      input.value = polyEdit.hold / 60;
+      input.min = 10;
+      input.max = 3600;
+      input.value = polyEdit.hold;
       input.disabled = polySaving;
       input.addEventListener("change", () => {
-        const minutes = Math.round(Number(input.value)) || 5;
-        polyEdit.hold = Math.max(1, Math.min(60, minutes)) * 60;
-        input.value = polyEdit.hold / 60;
+        polyEdit.hold = Math.max(10, Math.min(3600, Math.round(Number(input.value)) || 30));
+        input.value = polyEdit.hold;
       });
       label.appendChild(input);
       box.appendChild(label);
@@ -2509,13 +2513,20 @@ document.addEventListener("DOMContentLoaded", () => {
       const { type } = zone;
       const occupied = isZoneOccupied(zone);
       const wait = clearsIn(zone);
-      const text = wait !== null ? (wait >= 60000 ? `Clears in ${Math.ceil(wait / 60000)} min` : "Clears in < 1 min") : occupied ? "Occupied" : type === "exclusion" ? "" : type === "entry" ? (row.classList.contains("zone-door") ? "Door" : ZONE_TYPES.entry.label) : "Zone";
+      const text = wait !== null ? (wait > 90000 ? `Clears in ${Math.ceil(wait / 60000)} min` : `Clears in ${Math.ceil(wait / 1000)} s`) : occupied ? "Occupied" : type === "exclusion" ? "" : type === "entry" ? (row.classList.contains("zone-door") ? "Door" : ZONE_TYPES.entry.label) : "Zone";
       row.classList.toggle("occupied", occupied);
       row.classList.toggle("waiting", wait !== null);
       const status = row.querySelector(".zone-status");
       if (status.textContent !== text) status.textContent = text;
       status.title = wait !== null ? "Nobody is visible here now. Someone who sits still can disappear from the radar." : "";
     });
+  }
+
+  // Counts down, and gets the result as soon as a time has passed
+  function tickClearTimes() {
+    if (!clearTimes.size || polyEdit !== null || calibration !== null) return;
+    if ([...clearTimes.values()].some((at) => at <= Date.now())) loadPolygonZones();
+    updateZoneOccupancy();
   }
 
   function renderToolbar() {
@@ -3153,6 +3164,7 @@ document.addEventListener("DOMContentLoaded", () => {
     renderPolygonPanel();
     // Occupancy comes from the integration; refresh it periodically.
     setInterval(() => polyEdit === null && calibration === null && loadPolygonZones(), 5000);
+    setInterval(tickClearTimes, 1000);
   }
 
   // ==========================
